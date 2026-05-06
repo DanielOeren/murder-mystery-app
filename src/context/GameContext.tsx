@@ -1,5 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+    createContext,
+    useContext,
+    useEffect,
+    useMemo,
+    useState,
+} from 'react';
+import { ensureAnonymousUser } from '../lib/auth';
 
 type Team = {
   id: string;
@@ -20,6 +27,8 @@ type SavedGameState = {
 };
 
 type GameContextValue = {
+  userId: string | null;
+  authError: string | null;
   team: Team | null;
   unlockedClueIds: string[];
   joinTeamFromQr: (token: string) => ScanResult;
@@ -61,21 +70,48 @@ const MINIGAME_QR_MAP: Record<string, { minigameKey: string; clueId: string }> =
 const GameContext = createContext<GameContextValue | null>(null);
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
+  const [userId, setUserId] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+
   const [team, setTeam] = useState<Team | null>(null);
   const [unlockedClueIds, setUnlockedClueIds] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    async function loadSavedState() {
-      const saved = await AsyncStorage.getItem(STORAGE_KEY);
+    async function signIn() {
+      try {
+        const user = await ensureAnonymousUser();
 
-      if (saved) {
-        const parsed: SavedGameState = JSON.parse(saved);
-        setTeam(parsed.team);
-        setUnlockedClueIds(parsed.unlockedClueIds);
+        if (!user) {
+          throw new Error('No anonymous Supabase user was returned.');
+        }
+
+        setUserId(user.id);
+        setAuthError(null);
+      } catch (error) {
+        console.error(error);
+        setAuthError('Could not connect to Supabase.');
       }
+    }
 
-      setHydrated(true);
+    signIn();
+  }, []);
+
+  useEffect(() => {
+    async function loadSavedState() {
+      try {
+        const saved = await AsyncStorage.getItem(STORAGE_KEY);
+
+        if (saved) {
+          const parsed: SavedGameState = JSON.parse(saved);
+          setTeam(parsed.team);
+          setUnlockedClueIds(parsed.unlockedClueIds ?? []);
+        }
+      } catch (error) {
+        console.error('Could not load saved game state:', error);
+      } finally {
+        setHydrated(true);
+      }
     }
 
     loadSavedState();
@@ -84,12 +120,20 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
 
-    const stateToSave: SavedGameState = {
-      team,
-      unlockedClueIds,
-    };
+    async function saveState() {
+      try {
+        const stateToSave: SavedGameState = {
+          team,
+          unlockedClueIds,
+        };
 
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(stateToSave));
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(stateToSave));
+      } catch (error) {
+        console.error('Could not save game state:', error);
+      }
+    }
+
+    saveState();
   }, [team, unlockedClueIds, hydrated]);
 
   function joinTeamFromQr(token: string): ScanResult {
@@ -184,6 +228,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo(
     () => ({
+      userId,
+      authError,
       team,
       unlockedClueIds,
       joinTeamFromQr,
@@ -193,7 +239,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       isClueUnlocked,
       resetGame,
     }),
-    [team, unlockedClueIds]
+    [userId, authError, team, unlockedClueIds]
   );
 
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>;

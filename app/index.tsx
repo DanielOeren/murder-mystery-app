@@ -4,7 +4,7 @@ import { useGame } from '../src/context/GameContext';
 import { CLUES } from '../src/data/clues';
 
 export default function HomeScreen() {
-  const { team, isClueUnlocked, resetGame } = useGame();
+  const { team, userId, authError, isClueUnlocked, resetGame } = useGame();
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -14,6 +14,13 @@ export default function HomeScreen() {
         <Text style={styles.label}>Current team</Text>
         <Text style={styles.teamName}>
           {team ? team.name : 'No team joined yet'}
+        </Text>
+      </View>
+
+      <View style={styles.teamCard}>
+        <Text style={styles.label}>Supabase status</Text>
+        <Text style={styles.teamName}>
+          {authError ? authError : userId ? 'Connected' : 'Connecting...'}
         </Text>
       </View>
 
