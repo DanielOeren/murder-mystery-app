@@ -2,34 +2,62 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useGame } from '../src/context/GameContext';
 
 export default function ScanScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
-  const [lastScannedData, setLastScannedData] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const { joinTeamFromQr, unlockClueFromQr, startMinigameFromQr } = useGame();
 
   function handleQrScanned(data: string) {
     if (scanned) return;
 
     setScanned(true);
-    setLastScannedData(data);
 
-    // TEMPORARY TEST LOGIC:
-    // Later, this is where we will send the QR token to Supabase.
-    if (data.startsWith('MM-GAME-')) {
-      router.push('/minigames/cipher');
+    if (data.startsWith('MM-TEAM-')) {
+      const result = joinTeamFromQr(data);
+      setMessage(result.message);
+
+      if (result.ok) {
+        setTimeout(() => router.replace('/'), 700);
+      }
+
       return;
     }
 
     if (data.startsWith('MM-CLUE-')) {
-      router.replace('/');
+      const result = unlockClueFromQr(data);
+      setMessage(result.message);
+
+      if (result.ok) {
+        setTimeout(() => router.replace('/'), 700);
+      }
+
       return;
     }
 
-    if (data.startsWith('MM-TEAM-')) {
-      router.replace('/');
+    if (data.startsWith('MM-GAME-')) {
+      const result = startMinigameFromQr(data);
+      setMessage(result.message);
+
+      if (result.ok && result.minigameKey && result.clueId) {
+        setTimeout(() => {
+          router.push({
+            pathname: '/minigames/[key]',
+            params: {
+              key: result.minigameKey,
+              clueId: result.clueId,
+            },
+          });
+        }, 500);
+      }
+
       return;
     }
+
+    setMessage('Unknown QR code.');
   }
 
   if (!permission) {
@@ -72,16 +100,15 @@ export default function ScanScreen() {
           Point the camera at a team, clue, or minigame QR code.
         </Text>
 
-        {scanned ? (
+        {message ? (
           <View style={styles.resultCard}>
-            <Text style={styles.resultLabel}>Scanned:</Text>
-            <Text style={styles.resultText}>{lastScannedData}</Text>
+            <Text style={styles.resultText}>{message}</Text>
 
             <Pressable
               style={styles.secondaryButton}
               onPress={() => {
                 setScanned(false);
-                setLastScannedData(null);
+                setMessage(null);
               }}
             >
               <Text style={styles.secondaryButtonText}>Scan again</Text>
@@ -151,11 +178,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     gap: 8,
-  },
-  resultLabel: {
-    fontSize: 14,
-    color: '#666666',
-    fontWeight: '700',
   },
   resultText: {
     fontSize: 16,

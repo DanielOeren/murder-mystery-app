@@ -1,28 +1,27 @@
 import { useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
-
-const mockClueSummaries: Record<string, { title: string; summary: string }> = {
-  '1': {
-    title: 'Burned memo',
-    summary:
-      'A partially burned memo suggests that someone altered the production numbers before they reached the regional authorities.',
-  },
-  '4': {
-    title: 'Director’s note',
-    summary:
-      'The director appears to have known that the facility was operating beyond safe limits, but continued to report acceptable figures.',
-  },
-};
+import { useGame } from '../../src/context/GameContext';
+import { CLUES } from '../../src/data/clues';
 
 export default function ClueDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { isClueUnlocked } = useGame();
 
-  const clue = id ? mockClueSummaries[id] : undefined;
+  const clue = CLUES.find((item) => item.id === id);
 
   if (!clue) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
         <Text style={styles.title}>Unknown clue</Text>
+        <Text style={styles.text}>This clue does not exist.</Text>
+      </ScrollView>
+    );
+  }
+
+  if (!isClueUnlocked(clue.id)) {
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text style={styles.title}>Locked clue</Text>
         <Text style={styles.text}>This clue has not been unlocked yet.</Text>
       </ScrollView>
     );

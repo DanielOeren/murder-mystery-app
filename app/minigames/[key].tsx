@@ -1,14 +1,21 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useGame } from '../../src/context/GameContext';
 
 export default function MinigameScreen() {
-  const { key } = useLocalSearchParams<{ key: string }>();
+  const { key, clueId } = useLocalSearchParams<{ key: string; clueId?: string }>();
   const [answer, setAnswer] = useState('');
   const [feedback, setFeedback] = useState('');
 
+  const { unlockClue } = useGame();
+
   function checkAnswer() {
     if (answer.trim().toLowerCase() === 'reactor') {
+      if (clueId) {
+        unlockClue(clueId);
+      }
+
       setFeedback('Correct. Clue unlocked.');
 
       setTimeout(() => {

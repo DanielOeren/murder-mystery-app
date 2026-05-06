@@ -1,57 +1,20 @@
-import { Link, router } from 'expo-router';
+import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-
-const mockTeam = {
-  name: 'Red Star Investigators',
-};
-
-const mockClues = [
-  {
-    id: '1',
-    boxLabel: 'Clue 1',
-    title: 'Burned memo',
-    unlocked: true,
-  },
-  {
-    id: '2',
-    boxLabel: 'Clue 2',
-    title: 'Medical report',
-    unlocked: false,
-  },
-  {
-    id: '3',
-    boxLabel: 'Clue 3',
-    title: 'Security log',
-    unlocked: false,
-  },
-  {
-    id: '4',
-    boxLabel: 'Clue 4',
-    title: 'Director’s note',
-    unlocked: true,
-  },
-  {
-    id: '5',
-    boxLabel: 'Clue 5',
-    title: 'Strange keycard',
-    unlocked: false,
-  },
-  {
-    id: '6',
-    boxLabel: 'Clue 6',
-    title: 'Hidden radio message',
-    unlocked: false,
-  },
-];
+import { useGame } from '../src/context/GameContext';
+import { CLUES } from '../src/data/clues';
 
 export default function HomeScreen() {
+  const { team, isClueUnlocked, resetGame } = useGame();
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Murder Mystery</Text>
 
       <View style={styles.teamCard}>
         <Text style={styles.label}>Current team</Text>
-        <Text style={styles.teamName}>{mockTeam.name}</Text>
+        <Text style={styles.teamName}>
+          {team ? team.name : 'No team joined yet'}
+        </Text>
       </View>
 
       <Pressable style={styles.scanButton} onPress={() => router.push('/scan')}>
@@ -61,8 +24,10 @@ export default function HomeScreen() {
       <Text style={styles.sectionTitle}>Clue Board</Text>
 
       <View style={styles.grid}>
-        {mockClues.map((clue) => {
-          if (!clue.unlocked) {
+        {CLUES.map((clue) => {
+          const unlocked = isClueUnlocked(clue.id);
+
+          if (!unlocked) {
             return (
               <View key={clue.id} style={styles.lockedBox}>
                 <Text style={styles.lockedText}>{clue.boxLabel}</Text>
@@ -72,15 +37,26 @@ export default function HomeScreen() {
           }
 
           return (
-            <Link key={clue.id} href={`/clue/${clue.id}`} asChild>
-              <Pressable style={styles.unlockedBox}>
-                <Text style={styles.unlockedLabel}>{clue.boxLabel}</Text>
-                <Text style={styles.unlockedTitle}>{clue.title}</Text>
-              </Pressable>
-            </Link>
+            <Pressable
+              key={clue.id}
+              style={styles.unlockedBox}
+              onPress={() =>
+                router.push({
+                  pathname: '/clue/[id]',
+                  params: { id: clue.id },
+                })
+              }
+            >
+              <Text style={styles.unlockedLabel}>{clue.boxLabel}</Text>
+              <Text style={styles.unlockedTitle}>{clue.title}</Text>
+            </Pressable>
           );
         })}
       </View>
+
+      <Pressable style={styles.resetButton} onPress={resetGame}>
+        <Text style={styles.resetButtonText}>Reset local game</Text>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -165,5 +141,16 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '800',
     marginTop: 8,
+  },
+  resetButton: {
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: '#eeeeee',
+    alignItems: 'center',
+  },
+  resetButtonText: {
+    color: '#111111',
+    fontSize: 15,
+    fontWeight: '700',
   },
 });
