@@ -4,7 +4,15 @@ import { useGame } from '../src/context/GameContext';
 import { CLUES } from '../src/data/clues';
 
 export default function HomeScreen() {
-  const { team, userId, authError, isClueUnlocked, resetGame } = useGame();
+  const {
+    team,
+    userId,
+    authError,
+    syncError,
+    isClueUnlocked,
+    refreshFromSupabase,
+    resetGame,
+  } = useGame();
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -21,6 +29,13 @@ export default function HomeScreen() {
         <Text style={styles.label}>Supabase status</Text>
         <Text style={styles.teamName}>
           {authError ? authError : userId ? 'Connected' : 'Connecting...'}
+        </Text>
+      </View>
+
+      <View style={styles.teamCard}>
+        <Text style={styles.label}>Team sync</Text>
+        <Text style={styles.teamName}>
+          {syncError ? syncError : team ? 'Synced' : 'No team found'}
         </Text>
       </View>
 
@@ -60,6 +75,10 @@ export default function HomeScreen() {
           );
         })}
       </View>
+
+      <Pressable style={styles.resetButton} onPress={refreshFromSupabase}>
+        <Text style={styles.resetButtonText}>Refresh from Supabase</Text>
+      </Pressable>
 
       <Pressable style={styles.resetButton} onPress={resetGame}>
         <Text style={styles.resetButtonText}>Reset local game</Text>

@@ -7,18 +7,11 @@ import React, {
     useState,
 } from 'react';
 import { ensureAnonymousUser } from '../lib/auth';
+import { supabase } from '../lib/supabase';
 
 type Team = {
   id: string;
   name: string;
-};
-
-type ScanResult = {
-  ok: boolean;
-  message: string;
-  teamName?: string;
-  clueId?: string;
-  minigameKey?: string;
 };
 
 type SavedGameState = {
@@ -29,55 +22,26 @@ type SavedGameState = {
 type GameContextValue = {
   userId: string | null;
   authError: string | null;
+  syncError: string | null;
 
   team: Team | null;
   unlockedClueIds: string[];
 
   setTeamFromServer: (teamId: string, teamName: string) => void;
-
-  joinTeamFromQr: (token: string) => ScanResult;
-  unlockClueFromQr: (token: string) => ScanResult;
-  startMinigameFromQr: (token: string) => ScanResult;
-
   unlockClue: (clueId: string) => void;
   isClueUnlocked: (clueId: string) => boolean;
+  refreshFromSupabase: () => Promise<void>;
   resetGame: () => void;
 };
 
 const STORAGE_KEY = 'murderMysteryGameState';
-
-const TEAM_QR_MAP: Record<string, Team> = {
-  'MM-TEAM-REDSTAR': {
-    id: 'red-star',
-    name: 'Red Star Investigators',
-  },
-  'MM-TEAM-BLACKRAVEN': {
-    id: 'black-raven',
-    name: 'Black Raven Investigators',
-  },
-};
-
-const DIRECT_CLUE_QR_MAP: Record<string, string> = {
-  'MM-CLUE-BURNED-MEMO': '20000000-0000-0000-0000-000000000001',
-  'MM-CLUE-MEDICAL-REPORT': '20000000-0000-0000-0000-000000000002',
-  'MM-CLUE-DIRECTORS-NOTE': '20000000-0000-0000-0000-000000000004',
-  'MM-CLUE-KEYCARD': '20000000-0000-0000-0000-000000000005',
-  'MM-CLUE-RADIO-MESSAGE': '20000000-0000-0000-0000-000000000006',
-};
-
-const MINIGAME_QR_MAP: Record<string, { minigameKey: string; clueId: string }> =
-  {
-    'MM-GAME-CIPHER': {
-      minigameKey: 'cipher',
-      clueId: '20000000-0000-0000-0000-000000000003',
-    },
-  };
 
 const GameContext = createContext<GameContextValue | null>(null);
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const [team, setTeam] = useState<Team | null>(null);
   const [unlockedClueIds, setUnlockedClueIds] = useState<string[]>([]);
@@ -142,30 +106,122 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     saveState();
   }, [team, unlockedClueIds, hydrated]);
 
+  async function refreshFromSupabase() {
+    try {
+      setSyncError(null);
+
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError) {
+        throw userError;
+      }
+
+      if (!user) {
+        return;
+      }
+
+      const { data: membership, error: membershipError } = await supabase
+        .from('team_members')
+        .select('team_id')
+        .eq('user_id', user.id)
+        .limit(1)
+        .maybeSingle();
+
+      if (membershipError) {
+        throw membershipError;
+      }
+
+      if (!membership) {
+        setTeam(null);
+        setUnlockedClueIds([]);
+        return;
+      }
+
+      const { data: teamData, error: teamError } = await supabase
+        .from('teams')
+        .select('id, name')
+        .eq('id', membership.team_id)
+        .single();
+
+      if (teamError) {
+        throw teamError;
+      }
+
+      setTeam({
+        id: teamData.id,
+        name: teamData.name,
+      });
+
+      const { data: unlockedRows, error: unlockedError } = await supabase
+        .from('team_clues')
+        .select('clue_id')
+        .eq('team_id', membership.team_id);
+
+      if (unlockedError) {
+        throw unlockedError;
+      }
+
+      setUnlockedClueIds(
+        unlockedRows?.map((row) => row.clue_id) ?? []
+      );
+    } catch (error) {
+      console.error('Could not sync from Supabase:', error);
+      setSyncError('Could not sync game progress.');
+    }
+  }
+
+  useEffect(() => {
+    if (!userId) return;
+
+    refreshFromSupabase();
+  }, [userId]);
+
+  useEffect(() => {
+    if (!team?.id) return;
+
+    const channel = supabase
+      .channel(`team-clues-${team.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'team_clues',
+          filter: `team_id=eq.${team.id}`,
+        },
+        (payload) => {
+          const newClueId = payload.new?.clue_id;
+
+          if (typeof newClueId === 'string') {
+            setUnlockedClueIds((current) => {
+              if (current.includes(newClueId)) {
+                return current;
+              }
+
+              return [...current, newClueId];
+            });
+          } else {
+            refreshFromSupabase();
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [team?.id]);
+
   function setTeamFromServer(teamId: string, teamName: string) {
     setTeam({
       id: teamId,
       name: teamName,
     });
-  }
 
-  function joinTeamFromQr(token: string): ScanResult {
-    const foundTeam = TEAM_QR_MAP[token];
-
-    if (!foundTeam) {
-      return {
-        ok: false,
-        message: 'Unknown team QR code.',
-      };
-    }
-
-    setTeam(foundTeam);
-
-    return {
-      ok: true,
-      message: `Joined ${foundTeam.name}.`,
-      teamName: foundTeam.name,
-    };
+    refreshFromSupabase();
   }
 
   function unlockClue(clueId: string) {
@@ -176,57 +232,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
       return [...current, clueId];
     });
-  }
 
-  function unlockClueFromQr(token: string): ScanResult {
-    if (!team) {
-      return {
-        ok: false,
-        message: 'You need to join a team before unlocking clues.',
-      };
-    }
-
-    const clueId = DIRECT_CLUE_QR_MAP[token];
-
-    if (!clueId) {
-      return {
-        ok: false,
-        message: 'Unknown clue QR code.',
-      };
-    }
-
-    unlockClue(clueId);
-
-    return {
-      ok: true,
-      message: 'Clue unlocked.',
-      clueId,
-    };
-  }
-
-  function startMinigameFromQr(token: string): ScanResult {
-    if (!team) {
-      return {
-        ok: false,
-        message: 'You need to join a team before opening minigames.',
-      };
-    }
-
-    const minigame = MINIGAME_QR_MAP[token];
-
-    if (!minigame) {
-      return {
-        ok: false,
-        message: 'Unknown minigame QR code.',
-      };
-    }
-
-    return {
-      ok: true,
-      message: 'Minigame opened.',
-      minigameKey: minigame.minigameKey,
-      clueId: minigame.clueId,
-    };
+    refreshFromSupabase();
   }
 
   function isClueUnlocked(clueId: string) {
@@ -237,23 +244,26 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setTeam(null);
     setUnlockedClueIds([]);
     AsyncStorage.removeItem(STORAGE_KEY);
+
+    // This only resets the local phone.
+    // It does not remove the player from Supabase team_members.
+    // It does not delete unlocked team clues from Supabase.
   }
 
   const value = useMemo(
     () => ({
       userId,
       authError,
+      syncError,
       team,
       unlockedClueIds,
       setTeamFromServer,
-      joinTeamFromQr,
-      unlockClueFromQr,
-      startMinigameFromQr,
       unlockClue,
       isClueUnlocked,
+      refreshFromSupabase,
       resetGame,
     }),
-    [userId, authError, team, unlockedClueIds]
+    [userId, authError, syncError, team, unlockedClueIds]
   );
 
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
