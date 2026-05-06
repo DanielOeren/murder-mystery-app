@@ -29,11 +29,16 @@ type SavedGameState = {
 type GameContextValue = {
   userId: string | null;
   authError: string | null;
+
   team: Team | null;
   unlockedClueIds: string[];
+
+  setTeamFromServer: (teamId: string, teamName: string) => void;
+
   joinTeamFromQr: (token: string) => ScanResult;
   unlockClueFromQr: (token: string) => ScanResult;
   startMinigameFromQr: (token: string) => ScanResult;
+
   unlockClue: (clueId: string) => void;
   isClueUnlocked: (clueId: string) => boolean;
   resetGame: () => void;
@@ -53,19 +58,20 @@ const TEAM_QR_MAP: Record<string, Team> = {
 };
 
 const DIRECT_CLUE_QR_MAP: Record<string, string> = {
-  'MM-CLUE-BURNED-MEMO': 'burned-memo',
-  'MM-CLUE-MEDICAL-REPORT': 'medical-report',
-  'MM-CLUE-DIRECTORS-NOTE': 'directors-note',
-  'MM-CLUE-KEYCARD': 'keycard',
-  'MM-CLUE-RADIO-MESSAGE': 'radio-message',
+  'MM-CLUE-BURNED-MEMO': '20000000-0000-0000-0000-000000000001',
+  'MM-CLUE-MEDICAL-REPORT': '20000000-0000-0000-0000-000000000002',
+  'MM-CLUE-DIRECTORS-NOTE': '20000000-0000-0000-0000-000000000004',
+  'MM-CLUE-KEYCARD': '20000000-0000-0000-0000-000000000005',
+  'MM-CLUE-RADIO-MESSAGE': '20000000-0000-0000-0000-000000000006',
 };
 
-const MINIGAME_QR_MAP: Record<string, { minigameKey: string; clueId: string }> = {
-  'MM-GAME-CIPHER': {
-    minigameKey: 'cipher',
-    clueId: 'security-log',
-  },
-};
+const MINIGAME_QR_MAP: Record<string, { minigameKey: string; clueId: string }> =
+  {
+    'MM-GAME-CIPHER': {
+      minigameKey: 'cipher',
+      clueId: '20000000-0000-0000-0000-000000000003',
+    },
+  };
 
 const GameContext = createContext<GameContextValue | null>(null);
 
@@ -135,6 +141,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     saveState();
   }, [team, unlockedClueIds, hydrated]);
+
+  function setTeamFromServer(teamId: string, teamName: string) {
+    setTeam({
+      id: teamId,
+      name: teamName,
+    });
+  }
 
   function joinTeamFromQr(token: string): ScanResult {
     const foundTeam = TEAM_QR_MAP[token];
@@ -232,6 +245,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       authError,
       team,
       unlockedClueIds,
+      setTeamFromServer,
       joinTeamFromQr,
       unlockClueFromQr,
       startMinigameFromQr,

@@ -3,61 +3,107 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useGame } from '../src/context/GameContext';
+import { supabase } from '../src/lib/supabase';
+
+type ScanQrResponse =
+  | {
+      action: 'JOINED_TEAM';
+      teamId: string;
+      teamName: string;
+      message: string;
+    }
+  | {
+      action: 'CLUE_UNLOCKED';
+      clueId: string;
+      message: string;
+    }
+  | {
+      action: 'OPEN_MINIGAME';
+      minigameKey: string;
+      clueId: string;
+      message: string;
+    };
+
+type ScanQrErrorResponse = {
+  error: string;
+};
 
 export default function ScanScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  const { joinTeamFromQr, unlockClueFromQr, startMinigameFromQr } = useGame();
+  const { setTeamFromServer, unlockClue } = useGame();
 
-  function handleQrScanned(data: string) {
+  async function handleQrScanned(data: string) {
     if (scanned) return;
 
     setScanned(true);
+    setMessage('Checking QR code...');
 
-    if (data.startsWith('MM-TEAM-')) {
-      const result = joinTeamFromQr(data);
+    const { data: result, error } = await supabase.functions.invoke<
+      ScanQrResponse | ScanQrErrorResponse
+    >('scan-qr', {
+      body: {
+        token: data,
+      },
+    });
+
+    if (error) {
+      console.error(error);
+      setMessage('Could not contact the QR server.');
+      return;
+    }
+
+    if (!result) {
+      setMessage('No response from QR server.');
+      return;
+    }
+
+    if ('error' in result) {
+      setMessage(result.error);
+      return;
+    }
+
+    if (result.action === 'JOINED_TEAM') {
+      setTeamFromServer(result.teamId, result.teamName);
       setMessage(result.message);
 
-      if (result.ok) {
-        setTimeout(() => router.replace('/'), 700);
-      }
+      setTimeout(() => {
+        router.replace('/');
+      }, 700);
 
       return;
     }
 
-    if (data.startsWith('MM-CLUE-')) {
-      const result = unlockClueFromQr(data);
+    if (result.action === 'CLUE_UNLOCKED') {
+      unlockClue(result.clueId);
       setMessage(result.message);
 
-      if (result.ok) {
-        setTimeout(() => router.replace('/'), 700);
-      }
+      setTimeout(() => {
+        router.replace('/');
+      }, 700);
 
       return;
     }
 
-    if (data.startsWith('MM-GAME-')) {
-      const result = startMinigameFromQr(data);
+    if (result.action === 'OPEN_MINIGAME') {
       setMessage(result.message);
 
-      if (result.ok && result.minigameKey && result.clueId) {
-        setTimeout(() => {
-          router.push({
-            pathname: '/minigames/[key]',
-            params: {
-              key: result.minigameKey,
-              clueId: result.clueId,
-            },
-          });
-        }, 500);
-      }
+      setTimeout(() => {
+        router.push({
+          pathname: '/minigames/[key]',
+          params: {
+            key: result.minigameKey,
+            clueId: result.clueId,
+          },
+        });
+      }, 500);
 
       return;
     }
 
-    setMessage('Unknown QR code.');
+    setMessage('Unknown QR response.');
   }
 
   if (!permission) {
