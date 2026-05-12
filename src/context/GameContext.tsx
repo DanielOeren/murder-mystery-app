@@ -16,6 +16,7 @@ type Team = {
 
 export type ClueMetadata = {
   id: string;
+  clueKey: string;
   boxLabel: string;
   sortOrder: number;
 };
@@ -29,6 +30,7 @@ export type ClueContent = {
 type SavedGameState = {
   team: Team | null;
   unlockedClueIds: string[];
+  unlockedMinigameKeys: string[];
 };
 
 type GameContextValue = {
@@ -40,10 +42,13 @@ type GameContextValue = {
   clues: ClueMetadata[];
   clueContents: ClueContent[];
   unlockedClueIds: string[];
+  unlockedMinigameKeys: string[];
 
   setTeamFromServer: (teamId: string, teamName: string) => void;
   unlockClue: (clueId: string) => void;
+  unlockMinigame: (minigameKey: string) => void;
   isClueUnlocked: (clueId: string) => boolean;
+  isMinigameUnlocked: (minigameKey: string) => boolean;
   getClueContent: (clueId: string) => ClueContent | undefined;
   refreshFromSupabase: () => Promise<void>;
   resetGame: () => void;
@@ -62,6 +67,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [clues, setClues] = useState<ClueMetadata[]>([]);
   const [clueContents, setClueContents] = useState<ClueContent[]>([]);
   const [unlockedClueIds, setUnlockedClueIds] = useState<string[]>([]);
+  const [unlockedMinigameKeys, setUnlockedMinigameKeys] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -93,6 +99,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           const parsed: SavedGameState = JSON.parse(saved);
           setTeam(parsed.team);
           setUnlockedClueIds(parsed.unlockedClueIds ?? []);
+          setUnlockedMinigameKeys(parsed.unlockedMinigameKeys ?? []);
         }
       } catch (error) {
         console.error('Could not load saved game state:', error);
@@ -112,6 +119,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         const stateToSave: SavedGameState = {
           team,
           unlockedClueIds,
+          unlockedMinigameKeys,
         };
 
         await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(stateToSave));
@@ -121,12 +129,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
 
     saveState();
-  }, [team, unlockedClueIds, hydrated]);
+  }, [team, unlockedClueIds, unlockedMinigameKeys, hydrated]);
 
   async function loadClueMetadata() {
     const { data, error } = await supabase
       .from('clues')
-      .select('id, box_label, sort_order')
+      .select('id, clue_key, box_label, sort_order')
       .order('sort_order', { ascending: true });
 
     if (error) {
@@ -136,6 +144,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setClues(
       data.map((row) => ({
         id: row.id,
+        clueKey: row.clue_key,
         boxLabel: row.box_label,
         sortOrder: row.sort_order,
       }))
@@ -158,6 +167,19 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         summary: row.summary,
       }))
     );
+  }
+
+  async function loadUnlockedMinigames(teamId: string) {
+    const { data, error } = await supabase
+      .from('team_minigames')
+      .select('minigame_key')
+      .eq('team_id', teamId);
+
+    if (error) {
+      throw error;
+    }
+
+    setUnlockedMinigameKeys(data?.map((row) => row.minigame_key) ?? []);
   }
 
   async function refreshFromSupabase() {
@@ -193,6 +215,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       if (!membership) {
         setTeam(null);
         setUnlockedClueIds([]);
+        setUnlockedMinigameKeys([]);
         setClueContents([]);
         return;
       }
@@ -223,6 +246,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
       setUnlockedClueIds(unlockedRows?.map((row) => row.clue_id) ?? []);
 
+      await loadUnlockedMinigames(membership.team_id);
       await loadUnlockedClueContents();
     } catch (error) {
       console.error('Could not sync from Supabase:', error);
@@ -240,7 +264,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (!team?.id) return;
 
     const channel = supabase
-      .channel(`team-clues-${team.id}`)
+      .channel(`team-progress-${team.id}`)
       .on(
         'postgres_changes',
         {
@@ -263,6 +287,28 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           }
 
           await loadUnlockedClueContents();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'team_minigames',
+          filter: `team_id=eq.${team.id}`,
+        },
+        (payload) => {
+          const newMinigameKey = payload.new?.minigame_key;
+
+          if (typeof newMinigameKey === 'string') {
+            setUnlockedMinigameKeys((current) => {
+              if (current.includes(newMinigameKey)) {
+                return current;
+              }
+
+              return [...current, newMinigameKey];
+            });
+          }
         }
       )
       .subscribe();
@@ -293,8 +339,22 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     refreshFromSupabase();
   }
 
+  function unlockMinigame(minigameKey: string) {
+    setUnlockedMinigameKeys((current) => {
+      if (current.includes(minigameKey)) {
+        return current;
+      }
+
+      return [...current, minigameKey];
+    });
+  }
+
   function isClueUnlocked(clueId: string) {
     return unlockedClueIds.includes(clueId);
+  }
+
+  function isMinigameUnlocked(minigameKey: string) {
+    return unlockedMinigameKeys.includes(minigameKey);
   }
 
   function getClueContent(clueId: string) {
@@ -304,12 +364,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   function resetGame() {
     setTeam(null);
     setUnlockedClueIds([]);
+    setUnlockedMinigameKeys([]);
     setClueContents([]);
     AsyncStorage.removeItem(STORAGE_KEY);
 
     // This only resets the local phone.
     // It does not remove the player from Supabase team_members.
-    // It does not delete unlocked team clues from Supabase.
+    // It does not delete unlocked team clues or minigames from Supabase.
   }
 
   const value = useMemo(
@@ -321,14 +382,26 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       clues,
       clueContents,
       unlockedClueIds,
+      unlockedMinigameKeys,
       setTeamFromServer,
       unlockClue,
+      unlockMinigame,
       isClueUnlocked,
+      isMinigameUnlocked,
       getClueContent,
       refreshFromSupabase,
       resetGame,
     }),
-    [userId, authError, syncError, team, clues, clueContents, unlockedClueIds]
+    [
+      userId,
+      authError,
+      syncError,
+      team,
+      clues,
+      clueContents,
+      unlockedClueIds,
+      unlockedMinigameKeys,
+    ]
   );
 
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
