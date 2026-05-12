@@ -58,6 +58,12 @@ where not exists (
   where token = 'MM-GAME-RADIO'
 );
 
+-- If the old radio clue QR has already been printed, keep it usable.
+-- It should open the radio minigame, not unlock a written clue.
 update public.qr_tokens
-set active = false
+set
+  kind = 'MINIGAME',
+  clue_id = null,
+  minigame_key = 'radio',
+  active = true
 where token = 'MM-CLUE-RADIO-MESSAGE';
