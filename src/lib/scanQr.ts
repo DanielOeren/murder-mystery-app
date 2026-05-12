@@ -28,11 +28,12 @@ type ScanQrHandlers = {
   setMessage: (message: string) => void;
   setTeamFromServer: (teamId: string, teamName: string) => void;
   unlockClue: (clueId: string) => void;
+  unlockMinigame: (minigameKey: string) => void;
 };
 
 export async function handleScanQrToken(
   token: string,
-  { setMessage, setTeamFromServer, unlockClue }: ScanQrHandlers
+  { setMessage, setTeamFromServer, unlockClue, unlockMinigame }: ScanQrHandlers
 ) {
   setMessage('Checking QR code...');
 
@@ -83,6 +84,7 @@ export async function handleScanQrToken(
   }
 
   if (result.action === 'OPEN_MINIGAME') {
+    unlockMinigame(result.minigameKey);
     setMessage(result.message);
 
     setTimeout(() => {
@@ -90,7 +92,7 @@ export async function handleScanQrToken(
         pathname: '/minigames/[key]',
         params: {
           key: result.minigameKey,
-          clueId: result.clueId,
+          clueId: result.clueId ?? undefined,
         },
       });
     }, 500);
