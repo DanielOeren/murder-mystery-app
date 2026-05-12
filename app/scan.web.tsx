@@ -1,5 +1,5 @@
-import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { router } from 'expo-router';
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { useEffect, useRef, useState } from 'react';
 import {
   Pressable,
@@ -19,11 +19,12 @@ export default function ScanScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [scannerError, setScannerError] = useState<string | null>(null);
   const [scannerReady, setScannerReady] = useState(false);
+  const [scannerStarted, setScannerStarted] = useState(false);
   const [manualToken, setManualToken] = useState('');
-  const [resetKey, setResetKey] = useState(0);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const handledScanRef = useRef(false);
+
   const { setTeamFromServer, unlockClue } = useGame();
 
   async function handleQrScanned(token: string) {
@@ -53,89 +54,83 @@ export default function ScanScreen() {
       scanner.clear();
     } catch (error) {
       console.warn('Could not stop QR scanner:', error);
+    } finally {
+      scannerRef.current = null;
+      setScannerReady(false);
+      setScannerStarted(false);
+    }
+  }
+
+  async function startScanner() {
+    setScannerError(null);
+    setMessage(null);
+    setScannerReady(false);
+    setScannerStarted(true);
+    handledScanRef.current = false;
+
+    try {
+      const scanner = new Html5Qrcode(QR_READER_ID, {
+        formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+        verbose: false,
+      });
+
+      scannerRef.current = scanner;
+
+      await scanner.start(
+        {
+          facingMode: 'environment',
+        },
+        {
+          fps: 10,
+          qrbox: (viewfinderWidth, viewfinderHeight) => {
+            const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+            const size = Math.floor(
+              Math.min(Math.max(minEdge * 0.72, 160), 320)
+            );
+
+            return {
+              width: size,
+              height: size,
+            };
+          },
+        },
+        (decodedText) => {
+          void handleQrScanned(decodedText);
+        },
+        undefined
+      );
+
+      setScannerReady(true);
+    } catch (error) {
+      console.error('Could not start QR scanner:', error);
+
+      try {
+        await stopScanner();
+      } catch {
+        // Ignore cleanup errors.
+      }
+
+      setScannerStarted(false);
+      setScannerReady(false);
+      setScannerError(
+        'Could not start the camera. Open this site directly in Safari/Chrome, allow camera access, and try again.'
+      );
     }
   }
 
   useEffect(() => {
-    let cancelled = false;
-    const scanner = new Html5Qrcode(QR_READER_ID, {
-      formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-      verbose: false,
-    });
-
-    scannerRef.current = scanner;
-    handledScanRef.current = false;
-    setScannerReady(false);
-    setScannerError(null);
-
-    async function startScanner() {
-      try {
-        await scanner.start(
-          {
-            facingMode: {
-              ideal: 'environment',
-            },
-          },
-          {
-            fps: 10,
-            qrbox: (viewfinderWidth, viewfinderHeight) => {
-              const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-              const size = Math.floor(Math.min(Math.max(minEdge * 0.72, 160), 320));
-
-              return {
-                width: size,
-                height: size,
-              };
-            },
-          },
-          (decodedText) => {
-            void handleQrScanned(decodedText);
-          },
-          undefined
-        );
-
-        if (!cancelled) {
-          setScannerReady(true);
-        }
-      } catch (error) {
-        console.error('Could not start QR scanner:', error);
-
-        if (!cancelled) {
-          setScannerError(
-            'Could not start the camera. Use HTTPS, allow camera access, and try again.'
-          );
-        }
-      }
-    }
-
-    void startScanner();
-
     return () => {
-      cancelled = true;
-
-      if (scannerRef.current === scanner) {
-        scannerRef.current = null;
-      }
-
-      if (scanner.isScanning) {
-        scanner
-          .stop()
-          .then(() => scanner.clear())
-          .catch((error) => {
-            console.warn('Could not stop QR scanner:', error);
-          });
-      } else {
-        scanner.clear();
-      }
+      void stopScanner();
     };
-  }, [resetKey]);
+  }, []);
 
   function resetScanner() {
     handledScanRef.current = false;
     setScanned(false);
     setMessage(null);
+    setScannerError(null);
     setManualToken('');
-    setResetKey((current) => current + 1);
+    void stopScanner();
   }
 
   function submitManualToken() {
@@ -159,8 +154,24 @@ export default function ScanScreen() {
       <View style={styles.scannerCard}>
         <View nativeID={QR_READER_ID} style={styles.reader} />
 
-        {!scannerReady && !scannerError && !scanned ? (
+        {!scannerStarted && !scanned ? (
+          <View style={styles.startCard}>
+            <Text style={styles.startText}>
+              Tap the button below to start the camera.
+            </Text>
+
+            <Pressable style={styles.button} onPress={() => void startScanner()}>
+              <Text style={styles.buttonText}>Start camera</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {scannerStarted && !scannerReady && !scannerError && !scanned ? (
           <Text style={styles.scannerStatus}>Starting camera...</Text>
+        ) : null}
+
+        {scannerReady && !scanned ? (
+          <Text style={styles.scannerStatus}>Camera ready. Scan a QR code.</Text>
         ) : null}
 
         {scannerError ? (
@@ -178,29 +189,43 @@ export default function ScanScreen() {
         </View>
       ) : null}
 
-      {scannerError ? (
-        <View style={styles.manualCard}>
-          <Text style={styles.label}>Manual QR token</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Paste QR token"
-            value={manualToken}
-            onChangeText={setManualToken}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
+      <View style={styles.manualCard}>
+        <Text style={styles.label}>Manual QR token</Text>
+        <Text style={styles.manualHelp}>
+          Use this if the camera does not work on a player&apos;s phone.
+        </Text>
 
-          <Pressable style={styles.button} onPress={submitManualToken}>
-            <Text style={styles.buttonText}>Submit token</Text>
-          </Pressable>
+        <TextInput
+          style={styles.input}
+          placeholder="Example: MM-TEAM-KGB"
+          value={manualToken}
+          onChangeText={setManualToken}
+          autoCapitalize="characters"
+          autoCorrect={false}
+        />
 
-          <Pressable style={styles.secondaryButton} onPress={resetScanner}>
-            <Text style={styles.secondaryButtonText}>Try camera again</Text>
-          </Pressable>
-        </View>
-      ) : null}
+        <Pressable style={styles.button} onPress={submitManualToken}>
+          <Text style={styles.buttonText}>Submit token</Text>
+        </Pressable>
+      </View>
 
-      <Pressable style={styles.cancelButton} onPress={() => router.back()}>
+      <Pressable
+        style={styles.secondaryButton}
+        onPress={() => {
+          resetScanner();
+          void startScanner();
+        }}
+      >
+        <Text style={styles.secondaryButtonText}>Try camera again</Text>
+      </Pressable>
+
+      <Pressable
+        style={styles.cancelButton}
+        onPress={() => {
+          void stopScanner();
+          router.back();
+        }}
+      >
         <Text style={styles.cancelButtonText}>Cancel</Text>
       </Pressable>
     </ScrollView>
@@ -231,7 +256,17 @@ const styles = StyleSheet.create({
     minHeight: 360,
   },
   reader: {
-    minHeight: 360,
+    minHeight: 260,
+  },
+  startCard: {
+    padding: 16,
+    gap: 12,
+  },
+  startText: {
+    color: 'white',
+    fontSize: 16,
+    lineHeight: 23,
+    textAlign: 'center',
   },
   scannerStatus: {
     color: 'white',
@@ -268,6 +303,11 @@ const styles = StyleSheet.create({
     color: '#52525b',
     fontSize: 14,
     fontWeight: '700',
+  },
+  manualHelp: {
+    color: '#52525b',
+    fontSize: 14,
+    lineHeight: 20,
   },
   input: {
     borderWidth: 1,
