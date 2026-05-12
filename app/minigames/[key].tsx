@@ -30,6 +30,10 @@ const RADIO_FINE_TOLERANCE = 0.4;
 const RADIO_COARSE_TOLERANCE = 3;
 const KNOB_CENTER = 46;
 const KNOB_MOVE_THRESHOLD_RADIANS = 0.12;
+const AUDIO_FADE_DURATION_MS = 650;
+const AUDIO_FADE_DURATION_SECONDS = AUDIO_FADE_DURATION_MS / 1000;
+const MORSE_MAX_VOLUME = 0.85;
+const STATIC_MAX_GAIN = 0.12;
 
 const webKnobTouchStyle =
   Platform.OS === 'web'
@@ -155,6 +159,8 @@ function RadioMinigame() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const staticSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const staticGainRef = useRef<GainNode | null>(null);
+  const morseFadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const staticStopTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const tuned = useMemo(() => isRadioTuned(fine, coarse), [fine, coarse]);
 
@@ -204,7 +210,7 @@ function RadioMinigame() {
 
     audioRef.current = new Audio(MORSE_AUDIO_PATH);
     audioRef.current.loop = true;
-    audioRef.current.volume = 0.85;
+    audioRef.current.volume = 0;
 
     return () => {
       stopMorseAudio();
@@ -221,8 +227,8 @@ function RadioMinigame() {
 
     if (!radioOn) {
       setStatusMessage('Radio is off.');
-      stopMorseAudio();
-      stopStaticAudio();
+      fadeMorseAudioTo(0, true);
+      fadeStaticAudioTo(0, true);
       return;
     }
 
@@ -232,13 +238,15 @@ function RadioMinigame() {
     }
 
     if (tuned) {
-      setStatusMessage('Signal found. Transmission is playing.');
-      stopStaticAudio();
-      void startMorseAudio();
+      setStatusMessage('Signal found. Transmission is fading in.');
+      void startMorseAudio(0);
+      fadeMorseAudioTo(MORSE_MAX_VOLUME);
+      fadeStaticAudioTo(0, true);
     } else {
       setStatusMessage('Only static. Keep tuning.');
-      stopMorseAudio();
-      startStaticAudio();
+      startStaticAudio(0);
+      fadeStaticAudioTo(STATIC_MAX_GAIN);
+      fadeMorseAudioTo(0, true);
     }
   }, [radioOn, tuned, unlocked]);
 
@@ -250,23 +258,75 @@ function RadioMinigame() {
     setCoarse((current) => Math.round(clamp(current + delta, 0, 100)));
   }
 
-  async function startMorseAudio() {
+  async function startMorseAudio(initialVolume = 0) {
     if (Platform.OS !== 'web') return;
 
+    const audio = audioRef.current;
+
+    if (!audio) return;
+
     try {
-      await audioRef.current?.play();
+      if (audio.paused) {
+        audio.volume = initialVolume;
+        audio.currentTime = 0;
+        await audio.play();
+      }
     } catch (error) {
       console.warn('Could not play Morse audio:', error);
       setStatusMessage('Tap Power again if the browser blocked audio playback.');
     }
   }
 
+  function fadeMorseAudioTo(targetVolume: number, stopWhenSilent = false) {
+    if (Platform.OS !== 'web') return;
+
+    const audio = audioRef.current;
+
+    if (!audio) return;
+
+    if (morseFadeIntervalRef.current) {
+      clearInterval(morseFadeIntervalRef.current);
+      morseFadeIntervalRef.current = null;
+    }
+
+    const startVolume = audio.volume;
+    const startedAt = Date.now();
+
+    morseFadeIntervalRef.current = setInterval(() => {
+      const progress = Math.min(
+        (Date.now() - startedAt) / AUDIO_FADE_DURATION_MS,
+        1
+      );
+      audio.volume = startVolume + (targetVolume - startVolume) * progress;
+
+      if (progress >= 1) {
+        if (morseFadeIntervalRef.current) {
+          clearInterval(morseFadeIntervalRef.current);
+          morseFadeIntervalRef.current = null;
+        }
+
+        audio.volume = targetVolume;
+
+        if (stopWhenSilent && targetVolume === 0) {
+          audio.pause();
+          audio.currentTime = 0;
+        }
+      }
+    }, 40);
+  }
+
   function stopMorseAudio() {
     if (Platform.OS !== 'web') return;
+
+    if (morseFadeIntervalRef.current) {
+      clearInterval(morseFadeIntervalRef.current);
+      morseFadeIntervalRef.current = null;
+    }
 
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
+      audioRef.current.volume = 0;
     }
   }
 
@@ -304,10 +364,15 @@ function RadioMinigame() {
     return buffer;
   }
 
-  function startStaticAudio() {
+  function startStaticAudio(initialGain = STATIC_MAX_GAIN) {
     if (Platform.OS !== 'web') return;
 
     try {
+      if (staticStopTimeoutRef.current) {
+        clearTimeout(staticStopTimeoutRef.current);
+        staticStopTimeoutRef.current = null;
+      }
+
       if (staticSourceRef.current) return;
 
       const audioContext = getAudioContext();
@@ -327,7 +392,7 @@ function RadioMinigame() {
       filter.frequency.value = 1100;
       filter.Q.value = 0.7;
 
-      gain.gain.value = 0.12;
+      gain.gain.value = initialGain;
 
       source.connect(filter);
       filter.connect(gain);
@@ -342,8 +407,42 @@ function RadioMinigame() {
     }
   }
 
+  function fadeStaticAudioTo(targetGain: number, stopWhenSilent = false) {
+    if (Platform.OS !== 'web') return;
+
+    const audioContext = audioContextRef.current;
+    const gain = staticGainRef.current;
+
+    if (!audioContext || !gain) return;
+
+    if (staticStopTimeoutRef.current) {
+      clearTimeout(staticStopTimeoutRef.current);
+      staticStopTimeoutRef.current = null;
+    }
+
+    const now = audioContext.currentTime;
+
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(
+      targetGain,
+      now + AUDIO_FADE_DURATION_SECONDS
+    );
+
+    if (stopWhenSilent && targetGain === 0) {
+      staticStopTimeoutRef.current = setTimeout(() => {
+        stopStaticAudio();
+      }, AUDIO_FADE_DURATION_MS + 80);
+    }
+  }
+
   function stopStaticAudio() {
     if (Platform.OS !== 'web') return;
+
+    if (staticStopTimeoutRef.current) {
+      clearTimeout(staticStopTimeoutRef.current);
+      staticStopTimeoutRef.current = null;
+    }
 
     try {
       staticSourceRef.current?.stop();
@@ -558,12 +657,14 @@ function RadioKnob({
         >
           <View
             style={[
-              styles.knobIndicator,
+              styles.knobPointerTrack,
               {
                 transform: [{ rotate: rotation }],
               },
             ]}
-          />
+          >
+            <View style={styles.knobPointer} />
+          </View>
           <Text style={styles.knobValue}>{value}</Text>
         </View>
 
@@ -756,13 +857,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  knobIndicator: {
+  knobPointerTrack: {
     position: 'absolute',
-    width: 5,
-    height: 36,
-    borderRadius: 3,
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    alignItems: 'center',
+  },
+  knobPointer: {
+    position: 'absolute',
+    top: 10,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
     backgroundColor: '#f5d08a',
-    top: 8,
+    borderWidth: 1,
+    borderColor: '#fff1c2',
   },
   knobValue: {
     color: '#f5d08a',
