@@ -31,6 +31,52 @@ type ScanQrHandlers = {
   unlockMinigame: (minigameKey: string) => void;
 };
 
+async function saveUnlockedMinigame(minigameKey: string) {
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError) {
+    throw userError;
+  }
+
+  if (!user) {
+    throw new Error('No signed-in user found.');
+  }
+
+  const { data: membership, error: membershipError } = await supabase
+    .from('team_members')
+    .select('team_id')
+    .eq('user_id', user.id)
+    .limit(1)
+    .maybeSingle();
+
+  if (membershipError) {
+    throw membershipError;
+  }
+
+  if (!membership) {
+    throw new Error('You need to join a team before opening minigames.');
+  }
+
+  const { error: saveError } = await supabase.from('team_minigames').upsert(
+    {
+      team_id: membership.team_id,
+      minigame_key: minigameKey,
+      unlocked_by: user.id,
+    },
+    {
+      onConflict: 'team_id,minigame_key',
+      ignoreDuplicates: true,
+    }
+  );
+
+  if (saveError) {
+    throw saveError;
+  }
+}
+
 export async function handleScanQrToken(
   token: string,
   { setMessage, setTeamFromServer, unlockClue, unlockMinigame }: ScanQrHandlers
@@ -84,8 +130,15 @@ export async function handleScanQrToken(
   }
 
   if (result.action === 'OPEN_MINIGAME') {
+    try {
+      await saveUnlockedMinigame(result.minigameKey);
+      setMessage('Minigame unlocked.');
+    } catch (saveError) {
+      console.error(saveError);
+      setMessage('Minigame opened, but progress could not be saved.');
+    }
+
     unlockMinigame(result.minigameKey);
-    setMessage(result.message);
 
     setTimeout(() => {
       router.push({
