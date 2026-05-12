@@ -25,7 +25,7 @@ export default function ScanScreen() {
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const handledScanRef = useRef(false);
 
-  const { setTeamFromServer, unlockClue } = useGame();
+  const { setTeamFromServer, unlockClue, unlockMinigame } = useGame();
 
   async function handleQrScanned(token: string) {
     if (handledScanRef.current) return;
@@ -38,6 +38,7 @@ export default function ScanScreen() {
       setMessage,
       setTeamFromServer,
       unlockClue,
+      unlockMinigame,
     });
   }
 
