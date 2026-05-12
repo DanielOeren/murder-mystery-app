@@ -2,6 +2,8 @@ import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useGame } from '../src/context/GameContext';
 
+const RADIO_MINIGAME_KEY = 'radio';
+
 export default function HomeScreen() {
   const {
     team,
@@ -10,10 +12,14 @@ export default function HomeScreen() {
     syncError,
     clues,
     isClueUnlocked,
+    isMinigameUnlocked,
     getClueContent,
     refreshFromSupabase,
     resetGame,
   } = useGame();
+
+  const radioUnlocked = isMinigameUnlocked(RADIO_MINIGAME_KEY);
+  const visibleClues = clues.filter((clue) => clue.clueKey !== 'radio-message');
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -46,11 +52,11 @@ export default function HomeScreen() {
 
       <Text style={styles.sectionTitle}>Clue Board</Text>
 
-      {clues.length === 0 ? (
+      {visibleClues.length === 0 ? (
         <Text style={styles.emptyText}>Loading clues...</Text>
       ) : (
         <View style={styles.grid}>
-          {clues.map((clue) => {
+          {visibleClues.map((clue) => {
             const unlocked = isClueUnlocked(clue.id);
             const content = getClueContent(clue.id);
 
@@ -81,6 +87,27 @@ export default function HomeScreen() {
               </Pressable>
             );
           })}
+
+          {radioUnlocked ? (
+            <Pressable
+              style={styles.radioBox}
+              onPress={() =>
+                router.push({
+                  pathname: '/minigames/[key]',
+                  params: { key: RADIO_MINIGAME_KEY },
+                })
+              }
+            >
+              <Text style={styles.unlockedLabel}>Clue 6</Text>
+              <Text style={styles.unlockedTitle}>Hidden radio message</Text>
+              <Text style={styles.radioText}>Open the old radio receiver.</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.lockedBox}>
+              <Text style={styles.lockedText}>Clue 6</Text>
+              <Text style={styles.lockedSubtext}>LOCKED</Text>
+            </View>
+          )}
         </View>
       )}
 
@@ -170,6 +197,14 @@ const styles = StyleSheet.create({
     padding: 16,
     justifyContent: 'center',
   },
+  radioBox: {
+    width: '47%',
+    minHeight: 120,
+    borderRadius: 16,
+    backgroundColor: '#d8c4a5',
+    padding: 16,
+    justifyContent: 'center',
+  },
   unlockedLabel: {
     color: '#555555',
     fontSize: 14,
@@ -178,6 +213,12 @@ const styles = StyleSheet.create({
     color: '#111111',
     fontSize: 18,
     fontWeight: '800',
+    marginTop: 8,
+  },
+  radioText: {
+    color: '#3f3428',
+    fontSize: 14,
+    fontWeight: '700',
     marginTop: 8,
   },
   resetButton: {
