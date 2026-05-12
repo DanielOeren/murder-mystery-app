@@ -10,7 +10,7 @@ export default function ScanScreen() {
   const [scanned, setScanned] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  const { setTeamFromServer, unlockClue } = useGame();
+  const { setTeamFromServer, unlockClue, unlockMinigame } = useGame();
 
   async function handleQrScanned(data: string) {
     if (scanned) return;
@@ -20,6 +20,7 @@ export default function ScanScreen() {
       setMessage,
       setTeamFromServer,
       unlockClue,
+      unlockMinigame,
     });
   }
 
