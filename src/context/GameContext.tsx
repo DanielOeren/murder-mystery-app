@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, {
-    createContext,
-    useContext,
-    useEffect,
-    useMemo,
-    useState,
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
 } from 'react';
 import { ensureAnonymousUser } from '../lib/auth';
 import { supabase } from '../lib/supabase';
@@ -12,6 +12,18 @@ import { supabase } from '../lib/supabase';
 type Team = {
   id: string;
   name: string;
+};
+
+export type ClueMetadata = {
+  id: string;
+  boxLabel: string;
+  sortOrder: number;
+};
+
+export type ClueContent = {
+  clueId: string;
+  title: string;
+  summary: string;
 };
 
 type SavedGameState = {
@@ -25,11 +37,14 @@ type GameContextValue = {
   syncError: string | null;
 
   team: Team | null;
+  clues: ClueMetadata[];
+  clueContents: ClueContent[];
   unlockedClueIds: string[];
 
   setTeamFromServer: (teamId: string, teamName: string) => void;
   unlockClue: (clueId: string) => void;
   isClueUnlocked: (clueId: string) => boolean;
+  getClueContent: (clueId: string) => ClueContent | undefined;
   refreshFromSupabase: () => Promise<void>;
   resetGame: () => void;
 };
@@ -44,6 +59,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const [team, setTeam] = useState<Team | null>(null);
+  const [clues, setClues] = useState<ClueMetadata[]>([]);
+  const [clueContents, setClueContents] = useState<ClueContent[]>([]);
   const [unlockedClueIds, setUnlockedClueIds] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
@@ -106,9 +123,48 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     saveState();
   }, [team, unlockedClueIds, hydrated]);
 
+  async function loadClueMetadata() {
+    const { data, error } = await supabase
+      .from('clues')
+      .select('id, box_label, sort_order')
+      .order('sort_order', { ascending: true });
+
+    if (error) {
+      throw error;
+    }
+
+    setClues(
+      data.map((row) => ({
+        id: row.id,
+        boxLabel: row.box_label,
+        sortOrder: row.sort_order,
+      }))
+    );
+  }
+
+  async function loadUnlockedClueContents() {
+    const { data, error } = await supabase
+      .from('clue_contents')
+      .select('clue_id, title, summary');
+
+    if (error) {
+      throw error;
+    }
+
+    setClueContents(
+      data.map((row) => ({
+        clueId: row.clue_id,
+        title: row.title,
+        summary: row.summary,
+      }))
+    );
+  }
+
   async function refreshFromSupabase() {
     try {
       setSyncError(null);
+
+      await loadClueMetadata();
 
       const {
         data: { user },
@@ -137,6 +193,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       if (!membership) {
         setTeam(null);
         setUnlockedClueIds([]);
+        setClueContents([]);
         return;
       }
 
@@ -164,9 +221,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         throw unlockedError;
       }
 
-      setUnlockedClueIds(
-        unlockedRows?.map((row) => row.clue_id) ?? []
-      );
+      setUnlockedClueIds(unlockedRows?.map((row) => row.clue_id) ?? []);
+
+      await loadUnlockedClueContents();
     } catch (error) {
       console.error('Could not sync from Supabase:', error);
       setSyncError('Could not sync game progress.');
@@ -192,7 +249,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           table: 'team_clues',
           filter: `team_id=eq.${team.id}`,
         },
-        (payload) => {
+        async (payload) => {
           const newClueId = payload.new?.clue_id;
 
           if (typeof newClueId === 'string') {
@@ -203,9 +260,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
               return [...current, newClueId];
             });
-          } else {
-            refreshFromSupabase();
           }
+
+          await loadUnlockedClueContents();
         }
       )
       .subscribe();
@@ -240,9 +297,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     return unlockedClueIds.includes(clueId);
   }
 
+  function getClueContent(clueId: string) {
+    return clueContents.find((content) => content.clueId === clueId);
+  }
+
   function resetGame() {
     setTeam(null);
     setUnlockedClueIds([]);
+    setClueContents([]);
     AsyncStorage.removeItem(STORAGE_KEY);
 
     // This only resets the local phone.
@@ -256,14 +318,17 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       authError,
       syncError,
       team,
+      clues,
+      clueContents,
       unlockedClueIds,
       setTeamFromServer,
       unlockClue,
       isClueUnlocked,
+      getClueContent,
       refreshFromSupabase,
       resetGame,
     }),
-    [userId, authError, syncError, team, unlockedClueIds]
+    [userId, authError, syncError, team, clues, clueContents, unlockedClueIds]
   );
 
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>;

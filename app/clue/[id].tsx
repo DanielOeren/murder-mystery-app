@@ -1,13 +1,12 @@
 import { useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { useGame } from '../../src/context/GameContext';
-import { CLUES } from '../../src/data/clues';
 
 export default function ClueDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { isClueUnlocked } = useGame();
+  const { clues, isClueUnlocked, getClueContent } = useGame();
 
-  const clue = CLUES.find((item) => item.id === id);
+  const clue = clues.find((item) => item.id === id);
 
   if (!clue) {
     return (
@@ -27,11 +26,25 @@ export default function ClueDetailScreen() {
     );
   }
 
+  const content = getClueContent(clue.id);
+
+  if (!content) {
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text style={styles.title}>Unlocked clue</Text>
+        <Text style={styles.text}>
+          This clue is unlocked, but the clue content has not loaded yet. Go back
+          and press Refresh from Supabase.
+        </Text>
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.label}>Unlocked clue</Text>
-      <Text style={styles.title}>{clue.title}</Text>
-      <Text style={styles.text}>{clue.summary}</Text>
+      <Text style={styles.title}>{content.title}</Text>
+      <Text style={styles.text}>{content.summary}</Text>
     </ScrollView>
   );
 }

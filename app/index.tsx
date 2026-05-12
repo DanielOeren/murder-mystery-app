@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useGame } from '../src/context/GameContext';
-import { CLUES } from '../src/data/clues';
 
 export default function HomeScreen() {
   const {
@@ -9,7 +8,9 @@ export default function HomeScreen() {
     userId,
     authError,
     syncError,
+    clues,
     isClueUnlocked,
+    getClueContent,
     refreshFromSupabase,
     resetGame,
   } = useGame();
@@ -45,36 +46,43 @@ export default function HomeScreen() {
 
       <Text style={styles.sectionTitle}>Clue Board</Text>
 
-      <View style={styles.grid}>
-        {CLUES.map((clue) => {
-          const unlocked = isClueUnlocked(clue.id);
+      {clues.length === 0 ? (
+        <Text style={styles.emptyText}>Loading clues...</Text>
+      ) : (
+        <View style={styles.grid}>
+          {clues.map((clue) => {
+            const unlocked = isClueUnlocked(clue.id);
+            const content = getClueContent(clue.id);
 
-          if (!unlocked) {
+            if (!unlocked) {
+              return (
+                <View key={clue.id} style={styles.lockedBox}>
+                  <Text style={styles.lockedText}>{clue.boxLabel}</Text>
+                  <Text style={styles.lockedSubtext}>LOCKED</Text>
+                </View>
+              );
+            }
+
             return (
-              <View key={clue.id} style={styles.lockedBox}>
-                <Text style={styles.lockedText}>{clue.boxLabel}</Text>
-                <Text style={styles.lockedSubtext}>LOCKED</Text>
-              </View>
+              <Pressable
+                key={clue.id}
+                style={styles.unlockedBox}
+                onPress={() =>
+                  router.push({
+                    pathname: '/clue/[id]',
+                    params: { id: clue.id },
+                  })
+                }
+              >
+                <Text style={styles.unlockedLabel}>{clue.boxLabel}</Text>
+                <Text style={styles.unlockedTitle}>
+                  {content?.title ?? 'Unlocked clue'}
+                </Text>
+              </Pressable>
             );
-          }
-
-          return (
-            <Pressable
-              key={clue.id}
-              style={styles.unlockedBox}
-              onPress={() =>
-                router.push({
-                  pathname: '/clue/[id]',
-                  params: { id: clue.id },
-                })
-              }
-            >
-              <Text style={styles.unlockedLabel}>{clue.boxLabel}</Text>
-              <Text style={styles.unlockedTitle}>{clue.title}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+          })}
+        </View>
+      )}
 
       <Pressable style={styles.resetButton} onPress={refreshFromSupabase}>
         <Text style={styles.resetButtonText}>Refresh from Supabase</Text>
@@ -124,6 +132,10 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 24,
     fontWeight: '700',
+  },
+  emptyText: {
+    fontSize: 16,
+    color: '#666666',
   },
   grid: {
     flexDirection: 'row',
