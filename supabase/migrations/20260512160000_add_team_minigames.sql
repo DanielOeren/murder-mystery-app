@@ -38,6 +38,7 @@ with check (
 );
 
 insert into public.qr_tokens (
+  id,
   game_id,
   token,
   kind,
@@ -45,6 +46,7 @@ insert into public.qr_tokens (
   active
 )
 select
+  gen_random_uuid(),
   '00000000-0000-0000-0000-000000000001',
   'MM-GAME-RADIO',
   'MINIGAME',
