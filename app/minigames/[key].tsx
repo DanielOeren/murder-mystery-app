@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
   View,
+  type ViewStyle,
 } from 'react-native';
 import { useGame } from '../../src/context/GameContext';
 
@@ -27,6 +28,13 @@ const RADIO_TARGET_FINE = 7.3;
 const RADIO_TARGET_COARSE = 42;
 const RADIO_FINE_TOLERANCE = 0.4;
 const RADIO_COARSE_TOLERANCE = 3;
+const KNOB_CENTER = 46;
+const KNOB_MOVE_THRESHOLD_RADIANS = 0.12;
+
+const webKnobTouchStyle =
+  Platform.OS === 'web'
+    ? ({ touchAction: 'none', userSelect: 'none' } as unknown as ViewStyle)
+    : undefined;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
@@ -41,6 +49,25 @@ function isRadioTuned(fine: number, coarse: number) {
     Math.abs(fine - RADIO_TARGET_FINE) <= RADIO_FINE_TOLERANCE &&
     Math.abs(coarse - RADIO_TARGET_COARSE) <= RADIO_COARSE_TOLERANCE
   );
+}
+
+function getTouchAngle(event: GestureResponderEvent) {
+  const { locationX, locationY } = event.nativeEvent;
+  return Math.atan2(locationY - KNOB_CENTER, locationX - KNOB_CENTER);
+}
+
+function getShortestAngleDelta(currentAngle: number, previousAngle: number) {
+  let delta = currentAngle - previousAngle;
+
+  if (delta > Math.PI) {
+    delta -= Math.PI * 2;
+  }
+
+  if (delta < -Math.PI) {
+    delta += Math.PI * 2;
+  }
+
+  return delta;
 }
 
 export default function MinigameScreen() {
@@ -122,6 +149,7 @@ function RadioMinigame() {
   const [radioOn, setRadioOn] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [statusMessage, setStatusMessage] = useState('Radio is off.');
+  const [knobIsActive, setKnobIsActive] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -360,7 +388,10 @@ function RadioMinigame() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.radioPage}>
+    <ScrollView
+      contentContainerStyle={styles.radioPage}
+      scrollEnabled={!knobIsActive}
+    >
       <Text style={styles.label}>Clue 6</Text>
       <Text style={styles.radioTitle}>Old Radio Receiver</Text>
 
@@ -392,6 +423,8 @@ function RadioMinigame() {
             rotation={fineRotation}
             onDecrease={() => changeFine(-0.1)}
             onIncrease={() => changeFine(0.1)}
+            onInteractionStart={() => setKnobIsActive(true)}
+            onInteractionEnd={() => setKnobIsActive(false)}
           />
 
           <RadioKnob
@@ -400,6 +433,8 @@ function RadioMinigame() {
             rotation={coarseRotation}
             onDecrease={() => changeCoarse(-1)}
             onIncrease={() => changeCoarse(1)}
+            onInteractionStart={() => setKnobIsActive(true)}
+            onInteractionEnd={() => setKnobIsActive(false)}
           />
         </View>
 
@@ -448,44 +483,78 @@ function RadioKnob({
   rotation,
   onDecrease,
   onIncrease,
+  onInteractionStart,
+  onInteractionEnd,
 }: {
   label: string;
   value: string;
   rotation: string;
   onDecrease: () => void;
   onIncrease: () => void;
+  onInteractionStart?: () => void;
+  onInteractionEnd?: () => void;
 }) {
+  const lastAngleRef = useRef<number | null>(null);
   const lastMoveAtRef = useRef(0);
+
+  function handleKnobStart(event: GestureResponderEvent) {
+    onInteractionStart?.();
+    lastAngleRef.current = getTouchAngle(event);
+  }
 
   function handleKnobMove(event: GestureResponderEvent) {
     const now = Date.now();
 
-    if (now - lastMoveAtRef.current < 80) return;
+    if (now - lastMoveAtRef.current < 50) return;
+
+    const currentAngle = getTouchAngle(event);
+
+    if (lastAngleRef.current === null) {
+      lastAngleRef.current = currentAngle;
+      return;
+    }
+
+    const delta = getShortestAngleDelta(currentAngle, lastAngleRef.current);
+
+    if (Math.abs(delta) < KNOB_MOVE_THRESHOLD_RADIANS) return;
 
     lastMoveAtRef.current = now;
-    const { locationX } = event.nativeEvent;
+    lastAngleRef.current = currentAngle;
 
-    if (locationX >= 46) {
+    if (delta > 0) {
       onIncrease();
     } else {
       onDecrease();
     }
   }
 
+  function handleKnobEnd() {
+    lastAngleRef.current = null;
+    onInteractionEnd?.();
+  }
+
   return (
     <View style={styles.knobWrap}>
       <Text style={styles.knobLabel}>{label}</Text>
 
-      <View style={styles.knobRow}>
-        <Pressable style={styles.knobButton} onPress={onDecrease}>
-          <Text style={styles.knobButtonText}>−</Text>
+      <View style={styles.knobColumn}>
+        <Pressable
+          style={styles.knobButton}
+          onPress={onIncrease}
+          onPressIn={onInteractionStart}
+          onPressOut={onInteractionEnd}
+        >
+          <Text style={styles.knobButtonText}>+</Text>
         </Pressable>
 
         <View
-          style={styles.knob}
+          style={[styles.knob, webKnobTouchStyle]}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
+          onResponderGrant={handleKnobStart}
           onResponderMove={handleKnobMove}
+          onResponderRelease={handleKnobEnd}
+          onResponderTerminate={handleKnobEnd}
         >
           <View
             style={[
@@ -498,12 +567,17 @@ function RadioKnob({
           <Text style={styles.knobValue}>{value}</Text>
         </View>
 
-        <Pressable style={styles.knobButton} onPress={onIncrease}>
-          <Text style={styles.knobButtonText}>+</Text>
+        <Pressable
+          style={styles.knobButton}
+          onPress={onDecrease}
+          onPressIn={onInteractionStart}
+          onPressOut={onInteractionEnd}
+        >
+          <Text style={styles.knobButtonText}>−</Text>
         </Pressable>
       </View>
 
-      <Text style={styles.knobHelp}>Drag or tap</Text>
+      <Text style={styles.knobHelp}>Turn knob or tap + / −</Text>
     </View>
   );
 }
@@ -652,16 +726,16 @@ const styles = StyleSheet.create({
     color: '#c9b89d',
     fontSize: 12,
     fontWeight: '700',
+    textAlign: 'center',
   },
-  knobRow: {
-    flexDirection: 'row',
+  knobColumn: {
     alignItems: 'center',
     gap: 8,
   },
   knobButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: '#2c211a',
     alignItems: 'center',
     justifyContent: 'center',
@@ -670,6 +744,7 @@ const styles = StyleSheet.create({
     color: '#f5d08a',
     fontSize: 24,
     fontWeight: '900',
+    lineHeight: 26,
   },
   knob: {
     width: 92,
