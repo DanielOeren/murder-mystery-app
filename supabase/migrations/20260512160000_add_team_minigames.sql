@@ -22,8 +22,20 @@ using (
   )
 );
 
--- The scan-qr edge function uses the service role key and writes to this table.
--- Players should not insert minigame unlocks directly from the client.
+drop policy if exists "Team members can unlock team minigames" on public.team_minigames;
+create policy "Team members can unlock team minigames"
+on public.team_minigames
+for insert
+to authenticated
+with check (
+  unlocked_by = auth.uid()
+  and exists (
+    select 1
+    from public.team_members tm
+    where tm.team_id = team_minigames.team_id
+      and tm.user_id = auth.uid()
+  )
+);
 
 insert into public.qr_tokens (
   game_id,
