@@ -16,7 +16,7 @@ type ScanQrResponse =
   | {
       action: 'OPEN_MINIGAME';
       minigameKey: string;
-      clueId: string;
+      clueId?: string | null;
       message: string;
     };
 

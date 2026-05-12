@@ -247,10 +247,10 @@ Deno.serve(async (req) => {
     }
 
     if (qrToken.kind === 'MINIGAME') {
-      if (!qrToken.clue_id || !qrToken.minigame_key) {
+      if (!qrToken.minigame_key) {
         return jsonResponse(
           {
-            error: 'Minigame QR code is missing clue_id or minigame_key.',
+            error: 'Minigame QR code is missing minigame_key.',
           },
           500
         );
@@ -281,7 +281,7 @@ Deno.serve(async (req) => {
       return jsonResponse({
         action: 'OPEN_MINIGAME',
         minigameKey: qrToken.minigame_key,
-        clueId: qrToken.clue_id,
+        clueId: qrToken.clue_id ?? null,
         message: 'Minigame opened.',
       });
     }

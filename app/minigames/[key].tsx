@@ -1,10 +1,65 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useGame } from '../../src/context/GameContext';
 
+type RadioSaveState = {
+  fine: number;
+  coarse: number;
+  radioOn: boolean;
+};
+
+const RADIO_STATE_PREFIX = 'radioMinigameState';
+
+const RADIO_TARGET_FINE = 7.3;
+const RADIO_TARGET_COARSE = 42;
+const RADIO_FINE_TOLERANCE = 0.4;
+const RADIO_COARSE_TOLERANCE = 3;
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max);
+}
+
+function roundToOneDecimal(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
+function isRadioTuned(fine: number, coarse: number) {
+  return (
+    Math.abs(fine - RADIO_TARGET_FINE) <= RADIO_FINE_TOLERANCE &&
+    Math.abs(coarse - RADIO_TARGET_COARSE) <= RADIO_COARSE_TOLERANCE
+  );
+}
+
 export default function MinigameScreen() {
-  const { key, clueId } = useLocalSearchParams<{ key: string; clueId?: string }>();
+  const { key, clueId } = useLocalSearchParams<{
+    key: string;
+    clueId?: string;
+  }>();
+
+  if (key === 'radio') {
+    return <RadioMinigame />;
+  }
+
+  return <CipherMinigame clueId={clueId} minigameKey={key ?? 'cipher'} />;
+}
+
+function CipherMinigame({
+  clueId,
+  minigameKey,
+}: {
+  clueId?: string;
+  minigameKey: string;
+}) {
   const [answer, setAnswer] = useState('');
   const [feedback, setFeedback] = useState('');
 
@@ -29,19 +84,13 @@ export default function MinigameScreen() {
   return (
     <View style={styles.container}>
       <Text style={styles.label}>Minigame</Text>
-      <Text style={styles.title}>{key}</Text>
+      <Text style={styles.title}>{minigameKey}</Text>
 
-      <Text style={styles.text}>
-        Decode the word hidden in the message:
-      </Text>
+      <Text style={styles.text}>Decode the word hidden in the message:</Text>
 
-      <Text style={styles.puzzle}>
-        S F B D U P S
-      </Text>
+      <Text style={styles.puzzle}>S F B D U P S</Text>
 
-      <Text style={styles.hint}>
-        Hint: Each letter is shifted one step forward.
-      </Text>
+      <Text style={styles.hint}>Hint: Each letter is shifted one step forward.</Text>
 
       <TextInput
         style={styles.input}
@@ -56,6 +105,340 @@ export default function MinigameScreen() {
       </Pressable>
 
       {feedback ? <Text style={styles.feedback}>{feedback}</Text> : null}
+    </View>
+  );
+}
+
+function RadioMinigame() {
+  const storageKey = `${RADIO_STATE_PREFIX}:radio`;
+
+  const [fine, setFine] = useState(1.5);
+  const [coarse, setCoarse] = useState(12);
+  const [radioOn, setRadioOn] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const staticSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const staticGainRef = useRef<GainNode | null>(null);
+
+  const tuned = useMemo(() => isRadioTuned(fine, coarse), [fine, coarse]);
+
+  useEffect(() => {
+    async function loadState() {
+      try {
+        const saved = await AsyncStorage.getItem(storageKey);
+
+        if (saved) {
+          const parsed = JSON.parse(saved) as RadioSaveState;
+          setFine(parsed.fine ?? 1.5);
+          setCoarse(parsed.coarse ?? 12);
+          setRadioOn(parsed.radioOn ?? false);
+        }
+      } catch (error) {
+        console.warn('Could not load radio minigame state:', error);
+      } finally {
+        setLoaded(true);
+      }
+    }
+
+    loadState();
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!loaded) return;
+
+    const stateToSave: RadioSaveState = {
+      fine,
+      coarse,
+      radioOn,
+    };
+
+    AsyncStorage.setItem(storageKey, JSON.stringify(stateToSave)).catch(
+      (error) => {
+        console.warn('Could not save radio minigame state:', error);
+      }
+    );
+  }, [fine, coarse, radioOn, loaded, storageKey]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+
+    audioRef.current = new Audio('/audio/radio-morse.mp3');
+    audioRef.current.loop = true;
+    audioRef.current.volume = 0.85;
+
+    return () => {
+      stopMorseAudio();
+      stopStaticAudio();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!radioOn) {
+      setStatusMessage('Radio is off.');
+      stopMorseAudio();
+      stopStaticAudio();
+      return;
+    }
+
+    if (tuned) {
+      setStatusMessage('Signal found. Transmission is playing.');
+      stopStaticAudio();
+      void startMorseAudio();
+    } else {
+      setStatusMessage('Only static. Keep tuning.');
+      stopMorseAudio();
+      startStaticAudio();
+    }
+  }, [radioOn, tuned]);
+
+  function changeFine(delta: number) {
+    setFine((current) => roundToOneDecimal(clamp(current + delta, 0, 10)));
+  }
+
+  function changeCoarse(delta: number) {
+    setCoarse((current) => Math.round(clamp(current + delta, 0, 100)));
+  }
+
+  async function startMorseAudio() {
+    if (Platform.OS !== 'web') return;
+
+    try {
+      await audioRef.current?.play();
+    } catch (error) {
+      console.warn('Could not play Morse audio:', error);
+      setStatusMessage('Tap Power again if the browser blocked audio playback.');
+    }
+  }
+
+  function stopMorseAudio() {
+    if (Platform.OS !== 'web') return;
+
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+  }
+
+  function getAudioContext() {
+    const AudioContextConstructor =
+      window.AudioContext || window.webkitAudioContext;
+
+    if (!audioContextRef.current) {
+      audioContextRef.current = new AudioContextConstructor();
+    }
+
+    return audioContextRef.current;
+  }
+
+  function createNoiseBuffer(audioContext: AudioContext) {
+    const bufferSize = audioContext.sampleRate * 2;
+    const buffer = audioContext.createBuffer(
+      1,
+      bufferSize,
+      audioContext.sampleRate
+    );
+
+    const output = buffer.getChannelData(0);
+
+    for (let i = 0; i < bufferSize; i += 1) {
+      output[i] = Math.random() * 2 - 1;
+    }
+
+    return buffer;
+  }
+
+  function startStaticAudio() {
+    if (Platform.OS !== 'web') return;
+
+    try {
+      if (staticSourceRef.current) return;
+
+      const audioContext = getAudioContext();
+
+      if (audioContext.state === 'suspended') {
+        void audioContext.resume();
+      }
+
+      const source = audioContext.createBufferSource();
+      const gain = audioContext.createGain();
+      const filter = audioContext.createBiquadFilter();
+
+      source.buffer = createNoiseBuffer(audioContext);
+      source.loop = true;
+
+      filter.type = 'bandpass';
+      filter.frequency.value = 1100;
+      filter.Q.value = 0.7;
+
+      gain.gain.value = 0.12;
+
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioContext.destination);
+
+      source.start();
+
+      staticSourceRef.current = source;
+      staticGainRef.current = gain;
+    } catch (error) {
+      console.warn('Could not start static audio:', error);
+    }
+  }
+
+  function stopStaticAudio() {
+    if (Platform.OS !== 'web') return;
+
+    try {
+      staticSourceRef.current?.stop();
+      staticSourceRef.current?.disconnect();
+      staticGainRef.current?.disconnect();
+    } catch {
+      // Ignore cleanup errors.
+    } finally {
+      staticSourceRef.current = null;
+      staticGainRef.current = null;
+    }
+  }
+
+  function toggleRadio() {
+    setRadioOn((current) => !current);
+  }
+
+  function resetRadio() {
+    setFine(1.5);
+    setCoarse(12);
+    setRadioOn(false);
+    setStatusMessage('Radio reset.');
+    AsyncStorage.removeItem(storageKey).catch(() => {});
+  }
+
+  const fineRotation = `${fine * 27}deg`;
+  const coarseRotation = `${coarse * 2.7}deg`;
+
+  return (
+    <ScrollView contentContainerStyle={styles.radioPage}>
+      <Text style={styles.label}>Minigame</Text>
+      <Text style={styles.radioTitle}>Old Radio</Text>
+
+      <Text style={styles.radioIntro}>
+        Tune the old radio. When both knobs are close to the correct frequency,
+        the static will clear and a Morse transmission will play.
+      </Text>
+
+      <View style={styles.radioBody}>
+        <View style={styles.speakerPanel}>
+          <View style={styles.speakerSlits}>
+            {Array.from({ length: 8 }).map((_, index) => (
+              <View key={index} style={styles.speakerSlit} />
+            ))}
+          </View>
+
+          <View style={styles.display}>
+            <Text style={styles.displayLabel}>SIGNAL</Text>
+            <Text style={styles.displayText}>
+              {radioOn ? (tuned ? 'TRANSMISSION' : 'STATIC') : 'OFFLINE'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.dialPanel}>
+          <RadioKnob
+            label="Fine tuning"
+            value={fine.toFixed(1)}
+            rotation={fineRotation}
+            onDecrease={() => changeFine(-0.1)}
+            onIncrease={() => changeFine(0.1)}
+          />
+
+          <RadioKnob
+            label="Coarse tuning"
+            value={coarse.toString()}
+            rotation={coarseRotation}
+            onDecrease={() => changeCoarse(-1)}
+            onIncrease={() => changeCoarse(1)}
+          />
+        </View>
+
+        <View style={styles.frequencyStrip}>
+          <Text style={styles.frequencyText}>0</Text>
+          <View style={styles.frequencyLine} />
+          <Text style={styles.frequencyText}>50</Text>
+          <View style={styles.frequencyLine} />
+          <Text style={styles.frequencyText}>100</Text>
+        </View>
+
+        <Pressable
+          style={[styles.powerButton, radioOn ? styles.powerButtonOn : null]}
+          onPress={toggleRadio}
+        >
+          <Text style={styles.powerButtonText}>
+            {radioOn ? 'Turn radio off' : 'Power radio'}
+          </Text>
+        </Pressable>
+
+        <Text style={styles.radioStatus}>{statusMessage}</Text>
+      </View>
+
+      <View style={styles.answerCard}>
+        <Text style={styles.label}>Transmission</Text>
+        <Text style={styles.hint}>
+          When the radio is tuned correctly, listen to the Morse code. Decode it
+          using the physical materials from the game.
+        </Text>
+      </View>
+
+      <Pressable style={styles.secondaryButton} onPress={() => router.replace('/')}>
+        <Text style={styles.secondaryButtonText}>Leave and return later</Text>
+      </Pressable>
+
+      <Pressable style={styles.secondaryButton} onPress={resetRadio}>
+        <Text style={styles.secondaryButtonText}>Reset radio puzzle</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+function RadioKnob({
+  label,
+  value,
+  rotation,
+  onDecrease,
+  onIncrease,
+}: {
+  label: string;
+  value: string;
+  rotation: string;
+  onDecrease: () => void;
+  onIncrease: () => void;
+}) {
+  return (
+    <View style={styles.knobWrap}>
+      <Text style={styles.knobLabel}>{label}</Text>
+
+      <View style={styles.knobRow}>
+        <Pressable style={styles.knobButton} onPress={onDecrease}>
+          <Text style={styles.knobButtonText}>−</Text>
+        </Pressable>
+
+        <View style={styles.knob}>
+          <View
+            style={[
+              styles.knobIndicator,
+              {
+                transform: [{ rotate: rotation }],
+              },
+            ]}
+          />
+          <Text style={styles.knobValue}>{value}</Text>
+        </View>
+
+        <Pressable style={styles.knobButton} onPress={onIncrease}>
+          <Text style={styles.knobButtonText}>+</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -89,6 +472,7 @@ const styles = StyleSheet.create({
   hint: {
     fontSize: 16,
     color: '#666666',
+    lineHeight: 22,
   },
   input: {
     borderWidth: 1,
@@ -96,6 +480,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 14,
     fontSize: 18,
+    backgroundColor: 'white',
   },
   button: {
     padding: 16,
@@ -111,5 +496,179 @@ const styles = StyleSheet.create({
   feedback: {
     fontSize: 18,
     fontWeight: '700',
+  },
+  secondaryButton: {
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: '#e5e5e5',
+    alignItems: 'center',
+  },
+  secondaryButtonText: {
+    color: '#111111',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  radioPage: {
+    minHeight: '100%',
+    padding: 24,
+    gap: 16,
+    backgroundColor: '#f1eee6',
+  },
+  radioTitle: {
+    fontSize: 34,
+    fontWeight: '900',
+    color: '#21170f',
+  },
+  radioIntro: {
+    fontSize: 17,
+    lineHeight: 25,
+    color: '#4b4037',
+  },
+  radioBody: {
+    borderRadius: 24,
+    padding: 18,
+    gap: 18,
+    backgroundColor: '#5b4636',
+    borderWidth: 6,
+    borderColor: '#2f241c',
+  },
+  speakerPanel: {
+    flexDirection: 'row',
+    gap: 16,
+    alignItems: 'center',
+  },
+  speakerSlits: {
+    flex: 1,
+    gap: 7,
+  },
+  speakerSlit: {
+    height: 8,
+    borderRadius: 10,
+    backgroundColor: '#221914',
+  },
+  display: {
+    flex: 1,
+    minHeight: 92,
+    borderRadius: 12,
+    backgroundColor: '#1b120d',
+    borderWidth: 2,
+    borderColor: '#9f7c50',
+    padding: 14,
+    justifyContent: 'center',
+  },
+  displayLabel: {
+    color: '#b59b72',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 2,
+  },
+  displayText: {
+    color: '#f5d08a',
+    fontSize: 17,
+    fontWeight: '900',
+    marginTop: 8,
+  },
+  dialPanel: {
+    flexDirection: 'row',
+    gap: 18,
+    justifyContent: 'space-between',
+  },
+  knobWrap: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 8,
+  },
+  knobLabel: {
+    color: '#f1dfc5',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  knobRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  knobButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#2c211a',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  knobButtonText: {
+    color: '#f5d08a',
+    fontSize: 24,
+    fontWeight: '900',
+  },
+  knob: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    backgroundColor: '#201813',
+    borderWidth: 6,
+    borderColor: '#8b6a45',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  knobIndicator: {
+    position: 'absolute',
+    width: 5,
+    height: 36,
+    borderRadius: 3,
+    backgroundColor: '#f5d08a',
+    top: 8,
+  },
+  knobValue: {
+    color: '#f5d08a',
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  frequencyStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#2a211b',
+    borderRadius: 12,
+    padding: 12,
+  },
+  frequencyText: {
+    color: '#f5d08a',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  frequencyLine: {
+    flex: 1,
+    height: 2,
+    backgroundColor: '#b5905a',
+  },
+  powerButton: {
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: '#241913',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#8b6a45',
+  },
+  powerButtonOn: {
+    backgroundColor: '#4d1f16',
+    borderColor: '#f5d08a',
+  },
+  powerButtonText: {
+    color: '#f5d08a',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  radioStatus: {
+    color: '#f1dfc5',
+    fontSize: 15,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  answerCard: {
+    backgroundColor: 'white',
+    borderRadius: 18,
+    padding: 16,
+    gap: 12,
   },
 });
