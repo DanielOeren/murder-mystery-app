@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  GestureResponderEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -18,7 +19,9 @@ type RadioSaveState = {
   radioOn: boolean;
 };
 
+const RADIO_MINIGAME_KEY = 'radio';
 const RADIO_STATE_PREFIX = 'radioMinigameState';
+const MORSE_AUDIO_PATH = '/audio/radio-morse.mp3';
 
 const RADIO_TARGET_FINE = 7.3;
 const RADIO_TARGET_COARSE = 42;
@@ -46,7 +49,7 @@ export default function MinigameScreen() {
     clueId?: string;
   }>();
 
-  if (key === 'radio') {
+  if (key === RADIO_MINIGAME_KEY) {
     return <RadioMinigame />;
   }
 
@@ -110,13 +113,15 @@ function CipherMinigame({
 }
 
 function RadioMinigame() {
-  const storageKey = `${RADIO_STATE_PREFIX}:radio`;
+  const { team, isMinigameUnlocked, refreshFromSupabase } = useGame();
+  const unlocked = isMinigameUnlocked(RADIO_MINIGAME_KEY);
+  const storageKey = `${RADIO_STATE_PREFIX}:${team?.id ?? 'local'}:${RADIO_MINIGAME_KEY}`;
 
   const [fine, setFine] = useState(1.5);
   const [coarse, setCoarse] = useState(12);
   const [radioOn, setRadioOn] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [statusMessage, setStatusMessage] = useState('');
+  const [statusMessage, setStatusMessage] = useState('Radio is off.');
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -124,6 +129,10 @@ function RadioMinigame() {
   const staticGainRef = useRef<GainNode | null>(null);
 
   const tuned = useMemo(() => isRadioTuned(fine, coarse), [fine, coarse]);
+
+  useEffect(() => {
+    void refreshFromSupabase();
+  }, []);
 
   useEffect(() => {
     async function loadState() {
@@ -147,7 +156,7 @@ function RadioMinigame() {
   }, [storageKey]);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !unlocked) return;
 
     const stateToSave: RadioSaveState = {
       fine,
@@ -160,12 +169,12 @@ function RadioMinigame() {
         console.warn('Could not save radio minigame state:', error);
       }
     );
-  }, [fine, coarse, radioOn, loaded, storageKey]);
+  }, [fine, coarse, radioOn, loaded, unlocked, storageKey]);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
 
-    audioRef.current = new Audio('/audio/radio-morse.mp3');
+    audioRef.current = new Audio(MORSE_AUDIO_PATH);
     audioRef.current.loop = true;
     audioRef.current.volume = 0.85;
 
@@ -176,10 +185,21 @@ function RadioMinigame() {
   }, []);
 
   useEffect(() => {
+    if (!unlocked) {
+      stopMorseAudio();
+      stopStaticAudio();
+      return;
+    }
+
     if (!radioOn) {
       setStatusMessage('Radio is off.');
       stopMorseAudio();
       stopStaticAudio();
+      return;
+    }
+
+    if (Platform.OS !== 'web') {
+      setStatusMessage('Audio playback is available in the web version of the app.');
       return;
     }
 
@@ -192,7 +212,7 @@ function RadioMinigame() {
       stopMorseAudio();
       startStaticAudio();
     }
-  }, [radioOn, tuned]);
+  }, [radioOn, tuned, unlocked]);
 
   function changeFine(delta: number) {
     setFine((current) => roundToOneDecimal(clamp(current + delta, 0, 10)));
@@ -223,11 +243,17 @@ function RadioMinigame() {
   }
 
   function getAudioContext() {
-    const AudioContextConstructor =
-      window.AudioContext || window.webkitAudioContext;
+    const WebAudioContext =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+
+    if (!WebAudioContext) {
+      throw new Error('Web Audio API is not supported in this browser.');
+    }
 
     if (!audioContextRef.current) {
-      audioContextRef.current = new AudioContextConstructor();
+      audioContextRef.current = new WebAudioContext();
     }
 
     return audioContextRef.current;
@@ -318,14 +344,29 @@ function RadioMinigame() {
   const fineRotation = `${fine * 27}deg`;
   const coarseRotation = `${coarse * 2.7}deg`;
 
+  if (!unlocked) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.label}>Locked minigame</Text>
+        <Text style={styles.title}>Old Radio</Text>
+        <Text style={styles.text}>
+          Scan the radio QR code before opening this receiver.
+        </Text>
+        <Pressable style={styles.button} onPress={() => router.replace('/')}>
+          <Text style={styles.buttonText}>Back to clue board</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.radioPage}>
-      <Text style={styles.label}>Minigame</Text>
-      <Text style={styles.radioTitle}>Old Radio</Text>
+      <Text style={styles.label}>Clue 6</Text>
+      <Text style={styles.radioTitle}>Old Radio Receiver</Text>
 
       <Text style={styles.radioIntro}>
-        Tune the old radio. When both knobs are close to the correct frequency,
-        the static will clear and a Morse transmission will play.
+        Tune the old receiver. When both knobs are close to the hidden frequency,
+        the static will clear and the Morse transmission will play.
       </Text>
 
       <View style={styles.radioBody}>
@@ -385,8 +426,8 @@ function RadioMinigame() {
       <View style={styles.answerCard}>
         <Text style={styles.label}>Transmission</Text>
         <Text style={styles.hint}>
-          When the radio is tuned correctly, listen to the Morse code. Decode it
-          using the physical materials from the game.
+          The app does not check an answer here. This receiver only plays the
+          Morse audio when the correct frequency is found.
         </Text>
       </View>
 
@@ -414,6 +455,23 @@ function RadioKnob({
   onDecrease: () => void;
   onIncrease: () => void;
 }) {
+  const lastMoveAtRef = useRef(0);
+
+  function handleKnobMove(event: GestureResponderEvent) {
+    const now = Date.now();
+
+    if (now - lastMoveAtRef.current < 80) return;
+
+    lastMoveAtRef.current = now;
+    const { locationX } = event.nativeEvent;
+
+    if (locationX >= 46) {
+      onIncrease();
+    } else {
+      onDecrease();
+    }
+  }
+
   return (
     <View style={styles.knobWrap}>
       <Text style={styles.knobLabel}>{label}</Text>
@@ -423,7 +481,12 @@ function RadioKnob({
           <Text style={styles.knobButtonText}>−</Text>
         </Pressable>
 
-        <View style={styles.knob}>
+        <View
+          style={styles.knob}
+          onStartShouldSetResponder={() => true}
+          onMoveShouldSetResponder={() => true}
+          onResponderMove={handleKnobMove}
+        >
           <View
             style={[
               styles.knobIndicator,
@@ -439,6 +502,8 @@ function RadioKnob({
           <Text style={styles.knobButtonText}>+</Text>
         </Pressable>
       </View>
+
+      <Text style={styles.knobHelp}>Drag or tap</Text>
     </View>
   );
 }
@@ -582,6 +647,11 @@ const styles = StyleSheet.create({
     color: '#f1dfc5',
     fontSize: 14,
     fontWeight: '800',
+  },
+  knobHelp: {
+    color: '#c9b89d',
+    fontSize: 12,
+    fontWeight: '700',
   },
   knobRow: {
     flexDirection: 'row',
