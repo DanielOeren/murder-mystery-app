@@ -29,6 +29,10 @@ export default function RootLayout() {
           name="admin"
           options={{ title: 'Admin' }}
         />
+        <Stack.Screen
+          name="admin-png-gallery"
+          options={{ title: 'PNG Gallery Uploader' }}
+        />
       </Stack>
     </GameProvider>
   );
