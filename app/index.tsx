@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useGame } from '../src/context/GameContext';
 
 const RADIO_MINIGAME_KEY = 'radio';
+const VHS_MINIGAME_KEY = 'vhs';
 
 export default function HomeScreen() {
   const {
@@ -19,6 +20,7 @@ export default function HomeScreen() {
   } = useGame();
 
   const radioUnlocked = isMinigameUnlocked(RADIO_MINIGAME_KEY);
+  const vhsUnlocked = isMinigameUnlocked(VHS_MINIGAME_KEY);
   const visibleClues = clues.filter((clue) => clue.clueKey !== 'radio-message');
 
   return (
@@ -53,9 +55,7 @@ export default function HomeScreen() {
       <Text style={styles.sectionTitle}>Clue Board</Text>
 
       {visibleClues.length === 0 ? (
-        <Text style={styles.emptyText}>
-          No regular clues have been created yet. The radio minigame is shown below.
-        </Text>
+        <Text style={styles.emptyText}>No regular clues have been created yet.</Text>
       ) : null}
 
       <View style={styles.grid}>
@@ -90,7 +90,11 @@ export default function HomeScreen() {
             </Pressable>
           );
         })}
+      </View>
 
+      <Text style={styles.sectionTitle}>Minigames</Text>
+
+      <View style={styles.grid}>
         {radioUnlocked ? (
           <Pressable
             style={styles.radioBox}
@@ -108,6 +112,22 @@ export default function HomeScreen() {
         ) : (
           <View style={styles.lockedBox}>
             <Text style={styles.lockedText}>Radio</Text>
+            <Text style={styles.lockedSubtext}>LOCKED</Text>
+          </View>
+        )}
+
+        {vhsUnlocked ? (
+          <Pressable
+            style={styles.vhsBox}
+            onPress={() => router.push('/minigames/vhs')}
+          >
+            <Text style={styles.unlockedLabel}>VHS</Text>
+            <Text style={styles.unlockedTitle}>Damaged cassette</Text>
+            <Text style={styles.radioText}>Untangle the tape and play the phone call.</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.lockedBox}>
+            <Text style={styles.lockedText}>VHS</Text>
             <Text style={styles.lockedSubtext}>LOCKED</Text>
           </View>
         )}
@@ -205,6 +225,14 @@ const styles = StyleSheet.create({
     minHeight: 120,
     borderRadius: 16,
     backgroundColor: '#d8c4a5',
+    padding: 16,
+    justifyContent: 'center',
+  },
+  vhsBox: {
+    width: '47%',
+    minHeight: 120,
+    borderRadius: 16,
+    backgroundColor: '#c8c8c8',
     padding: 16,
     justifyContent: 'center',
   },
