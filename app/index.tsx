@@ -53,63 +53,65 @@ export default function HomeScreen() {
       <Text style={styles.sectionTitle}>Clue Board</Text>
 
       {visibleClues.length === 0 ? (
-        <Text style={styles.emptyText}>Loading clues...</Text>
-      ) : (
-        <View style={styles.grid}>
-          {visibleClues.map((clue) => {
-            const unlocked = isClueUnlocked(clue.id);
-            const content = getClueContent(clue.id);
+        <Text style={styles.emptyText}>
+          No regular clues have been created yet. The radio minigame is shown below.
+        </Text>
+      ) : null}
 
-            if (!unlocked) {
-              return (
-                <View key={clue.id} style={styles.lockedBox}>
-                  <Text style={styles.lockedText}>{clue.boxLabel}</Text>
-                  <Text style={styles.lockedSubtext}>LOCKED</Text>
-                </View>
-              );
-            }
+      <View style={styles.grid}>
+        {visibleClues.map((clue) => {
+          const unlocked = isClueUnlocked(clue.id);
+          const content = getClueContent(clue.id);
 
+          if (!unlocked) {
             return (
-              <Pressable
-                key={clue.id}
-                style={styles.unlockedBox}
-                onPress={() =>
-                  router.push({
-                    pathname: '/clue/[id]',
-                    params: { id: clue.id },
-                  })
-                }
-              >
-                <Text style={styles.unlockedLabel}>{clue.boxLabel}</Text>
-                <Text style={styles.unlockedTitle}>
-                  {content?.title ?? 'Unlocked clue'}
-                </Text>
-              </Pressable>
+              <View key={clue.id} style={styles.lockedBox}>
+                <Text style={styles.lockedText}>{clue.boxLabel}</Text>
+                <Text style={styles.lockedSubtext}>LOCKED</Text>
+              </View>
             );
-          })}
+          }
 
-          {radioUnlocked ? (
+          return (
             <Pressable
-              style={styles.radioBox}
+              key={clue.id}
+              style={styles.unlockedBox}
               onPress={() =>
                 router.push({
-                  pathname: '/minigames/[key]',
-                  params: { key: RADIO_MINIGAME_KEY },
+                  pathname: '/clue/[id]',
+                  params: { id: clue.id },
                 })
               }
             >
-              <Text style={styles.unlockedLabel}>Clue 6</Text>
-              <Text style={styles.unlockedTitle}>Hidden radio message</Text>
-              <Text style={styles.radioText}>Open the old radio receiver.</Text>
+              <Text style={styles.unlockedLabel}>{clue.boxLabel}</Text>
+              <Text style={styles.unlockedTitle}>
+                {content?.title ?? 'Unlocked clue'}
+              </Text>
             </Pressable>
-          ) : (
-            <View style={styles.lockedBox}>
-              <Text style={styles.lockedText}>Clue 6</Text>
-              <Text style={styles.lockedSubtext}>LOCKED</Text>
-            </View>
-          )}
-        </View>
-      )}
+          );
+        })}
+
+        {radioUnlocked ? (
+          <Pressable
+            style={styles.radioBox}
+            onPress={() =>
+              router.push({
+                pathname: '/minigames/[key]',
+                params: { key: RADIO_MINIGAME_KEY },
+              })
+            }
+          >
+            <Text style={styles.unlockedLabel}>Radio</Text>
+            <Text style={styles.unlockedTitle}>Hidden radio message</Text>
+            <Text style={styles.radioText}>Open the old radio receiver.</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.lockedBox}>
+            <Text style={styles.lockedText}>Radio</Text>
+            <Text style={styles.lockedSubtext}>LOCKED</Text>
+          </View>
+        )}
+      </View>
 
       <Pressable style={styles.resetButton} onPress={refreshFromSupabase}>
         <Text style={styles.resetButtonText}>Refresh from Supabase</Text>
@@ -163,6 +165,7 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 16,
     color: '#666666',
+    lineHeight: 22,
   },
   grid: {
     flexDirection: 'row',
