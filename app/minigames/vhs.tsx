@@ -16,10 +16,12 @@ import { useGame } from '../../src/context/GameContext';
 const VHS_MINIGAME_KEY = 'vhs';
 const VHS_STATE_PREFIX = 'vhsMinigameState';
 const VHS_AUDIO_PATH = '/audio/vhs-phone-call.mp3';
-const WHEEL_CENTER = 50;
+const WHEEL_SIZE = 126;
+const WHEEL_CENTER = WHEEL_SIZE / 2;
 const WHEEL_MOVE_THRESHOLD_RADIANS = 0.12;
 const WIRE_TIGHTEN_STEP = 1.45;
 const WIRE_LOOSEN_STEP = 0.35;
+const PLAYBACK_SPIN_STEP = 10;
 
 type VhsPhase = 'tangled' | 'ready' | 'playing' | 'ended';
 
@@ -201,6 +203,17 @@ export default function VhsMinigame() {
   }, [phase, upperTightness, lowerTightness]);
 
   useEffect(() => {
+    if (phase !== 'playing') return;
+
+    const intervalId = setInterval(() => {
+      setLeftWheel((current) => current + PLAYBACK_SPIN_STEP);
+      setRightWheel((current) => current + PLAYBACK_SPIN_STEP);
+    }, 80);
+
+    return () => clearInterval(intervalId);
+  }, [phase]);
+
+  useEffect(() => {
     if (Platform.OS !== 'web') return;
 
     const audio = new Audio(VHS_AUDIO_PATH);
@@ -211,7 +224,7 @@ export default function VhsMinigame() {
     audio.onended = () => {
       setPhase('ended');
       setTapePosition(100);
-      setStatus('The tape has reached the end. Rewind the reels back to start to hear it again.');
+      setStatus('The tape has reached the end.');
     };
 
     return () => {
@@ -223,21 +236,15 @@ export default function VhsMinigame() {
 
   useEffect(() => {
     if (phase === 'tangled') {
-      if (upperTightness >= 100 && lowerTightness < 100) {
-        setStatus('The upper tape run is tight. Turn the right reel to tighten the lower run.');
-      } else if (lowerTightness >= 100 && upperTightness < 100) {
-        setStatus('The lower tape run is tight. Turn the left reel to tighten the upper run.');
-      } else {
-        setStatus('The upper and lower tape runs are hanging loose. Turn each reel to pull its tape tight.');
-      }
+      setStatus('Cassette needs repair.');
     } else if (phase === 'ready') {
-      setStatus('Both tape runs are tight and aligned. Press play.');
+      setStatus('Cassette is ready.');
     } else if (phase === 'playing') {
-      setStatus('Playing phone call...');
+      setStatus('Playing phone call.');
     } else if (phase === 'ended') {
-      setStatus('The tape is at the end. Turn a reel backwards to rewind.');
+      setStatus('Playback ended.');
     }
-  }, [phase, upperTightness, lowerTightness]);
+  }, [phase]);
 
   function turnLeftForward() {
     setLeftWheel((current) => current + 22);
@@ -305,7 +312,7 @@ export default function VhsMinigame() {
     if (phase !== 'ready') return;
 
     if (Platform.OS !== 'web') {
-      setStatus('Audio playback is available in the web version of the app.');
+      setStatus('Audio playback unavailable.');
       return;
     }
 
@@ -318,7 +325,7 @@ export default function VhsMinigame() {
       await audio.play();
     } catch (error) {
       console.warn('Could not play VHS audio:', error);
-      setStatus('Tap Play again if the browser blocked audio playback.');
+      setStatus('Playback blocked.');
       setPhase('ready');
     }
   }
@@ -354,13 +361,21 @@ export default function VhsMinigame() {
       <Text style={styles.label}>Minigame</Text>
       <Text style={styles.title}>Damaged VHS Cassette</Text>
       <Text style={styles.text}>
-        Two tape runs have slipped out across the cassette. Turn the left reel to
-        tighten the upper tape and the right reel to tighten the lower tape.
+        Two tape runs have slipped out across the cassette. Use the reels to pull
+        them back into place, then play the archive tape.
       </Text>
 
-      <View style={styles.vhsBody}>
+      <View style={styles.vhsBody} accessibilityLabel={status}>
         <View style={styles.wheelDeck}>
-          <View style={styles.windowRow}>
+          <View style={styles.tapeWindow}>
+            <Text style={styles.tapeWindowText}>PHONE CALL</Text>
+          </View>
+
+          <View style={styles.tapeOverlayHost} pointerEvents="none">
+            <DualTapeOverlay phase={phase} upperSlack={upperSlack} lowerSlack={lowerSlack} />
+          </View>
+
+          <View style={styles.reelRow}>
             <VhsWheel
               label="Left reel"
               rotation={`${leftWheel}deg`}
@@ -370,10 +385,6 @@ export default function VhsMinigame() {
               onInteractionEnd={() => setWheelIsActive(false)}
             />
 
-            <View style={styles.tapeWindow}>
-              <Text style={styles.tapeWindowText}>PHONE CALL</Text>
-            </View>
-
             <VhsWheel
               label="Right reel"
               rotation={`${rightWheel}deg`}
@@ -382,10 +393,6 @@ export default function VhsMinigame() {
               onInteractionStart={() => setWheelIsActive(true)}
               onInteractionEnd={() => setWheelIsActive(false)}
             />
-          </View>
-
-          <View style={styles.tapeOverlayHost} pointerEvents="none">
-            <DualTapeOverlay phase={phase} upperSlack={upperSlack} lowerSlack={lowerSlack} />
           </View>
         </View>
 
@@ -405,16 +412,11 @@ export default function VhsMinigame() {
             <Text style={styles.resetButtonText}>Reset</Text>
           </Pressable>
         </View>
-
-        <Text style={styles.status}>{status}</Text>
       </View>
 
       <View style={styles.infoCard}>
         <Text style={styles.label}>Audio file</Text>
-        <Text style={styles.hint}>
-          Place the phone-call audio at public/audio/vhs-phone-call.mp3. The app
-          only plays it after both tape runs are tight.
-        </Text>
+        <Text style={styles.hint}>Place the phone-call audio at public/audio/vhs-phone-call.mp3.</Text>
       </View>
 
       <Pressable style={styles.secondaryButton} onPress={() => router.replace('/')}>
@@ -452,7 +454,7 @@ function DualTapeOverlay({
       },
       React.createElement(RuggedWire, {
         key: 'upper-wire',
-        baseY: 64,
+        baseY: 66,
         maxSag: 74,
         slack: activeUpperSlack,
         jitter: [0, -18, 12, -16, 20, -10, 14, 0],
@@ -460,23 +462,19 @@ function DualTapeOverlay({
       }),
       React.createElement(RuggedWire, {
         key: 'lower-wire',
-        baseY: 164,
-        maxSag: 82,
+        baseY: 194,
+        maxSag: 64,
         slack: activeLowerSlack,
         jitter: [0, 14, -12, 18, -16, 11, -9, 0],
         xJitter: [0, -7, 9, -11, 8, -6, 7, 0],
-      }),
-      React.createElement('circle', { cx: 64, cy: 64, r: 7, fill: '#1f1f1f', stroke: '#f0f0f0', strokeWidth: 2.5 }),
-      React.createElement('circle', { cx: 376, cy: 64, r: 7, fill: '#1f1f1f', stroke: '#f0f0f0', strokeWidth: 2.5 }),
-      React.createElement('circle', { cx: 64, cy: 164, r: 7, fill: '#1f1f1f', stroke: '#f0f0f0', strokeWidth: 2.5 }),
-      React.createElement('circle', { cx: 376, cy: 164, r: 7, fill: '#1f1f1f', stroke: '#f0f0f0', strokeWidth: 2.5 })
+      })
     );
   }
 
   return (
     <View style={styles.fallbackTapeOverlay}>
-      <View style={[styles.fallbackWire, { top: 64 + 58 * activeUpperSlack }]} />
-      <View style={[styles.fallbackWire, { top: 164 + 64 * activeLowerSlack }]} />
+      <View style={[styles.fallbackWire, { top: 66 + 58 * activeUpperSlack }]} />
+      <View style={[styles.fallbackWire, { top: 194 + 50 * activeLowerSlack }]} />
     </View>
   );
 }
@@ -495,8 +493,8 @@ function RuggedWire({
   xJitter: number[];
 }) {
   const d = makeRuggedWirePath({
-    startX: 64,
-    endX: 376,
+    startX: 68,
+    endX: 372,
     baseY,
     sag: maxSag * slack,
     slack,
@@ -669,22 +667,22 @@ const styles = StyleSheet.create({
   },
   wheelDeck: {
     position: 'relative',
-    minHeight: 214,
+    minHeight: 274,
     overflow: 'visible',
     zIndex: 1,
   },
-  windowRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+  reelRow: {
     position: 'relative',
-    zIndex: 1,
+    zIndex: 30,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   wheelWrap: {
     alignItems: 'center',
     gap: 8,
-    flex: 1,
+    width: 142,
+    zIndex: 40,
   },
   wheelLabel: {
     color: '#d6d3d1',
@@ -696,9 +694,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   wheelButton: {
-    width: 42,
-    height: 32,
-    borderRadius: 16,
+    width: 48,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: '#111111',
     borderWidth: 1,
     borderColor: '#737373',
@@ -711,33 +709,39 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   wheel: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
+    width: WHEEL_SIZE,
+    height: WHEEL_SIZE,
+    borderRadius: WHEEL_SIZE / 2,
     backgroundColor: '#111111',
-    borderWidth: 6,
+    borderWidth: 8,
     borderColor: '#737373',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
   },
   wheelSpokes: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
+    width: 106,
+    height: 106,
+    borderRadius: 53,
     alignItems: 'center',
     justifyContent: 'center',
   },
   wheelSpoke: {
     position: 'absolute',
-    width: 12,
-    height: 62,
-    borderRadius: 8,
+    width: 14,
+    height: 82,
+    borderRadius: 9,
     backgroundColor: '#3f3f46',
   },
   tapeWindow: {
-    flex: 1.35,
-    minHeight: 132,
+    position: 'absolute',
+    left: 116,
+    right: 116,
+    top: 70,
+    height: 126,
     borderRadius: 14,
     backgroundColor: '#0f0f0f',
     borderWidth: 3,
@@ -745,6 +749,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     opacity: 0.92,
+    zIndex: 1,
   },
   tapeWindowText: {
     color: '#737373',
@@ -817,13 +822,6 @@ const styles = StyleSheet.create({
     color: 'white',
     fontWeight: '900',
     fontSize: 16,
-  },
-  status: {
-    color: '#f5d08a',
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: 'center',
-    fontWeight: '800',
   },
   infoCard: {
     backgroundColor: 'white',
