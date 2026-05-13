@@ -33,6 +33,11 @@ type VhsSaveState = {
   rightWheel: number;
 };
 
+type Point = {
+  x: number;
+  y: number;
+};
+
 const webWheelTouchStyle =
   Platform.OS === 'web'
     ? ({ touchAction: 'none', userSelect: 'none' } as unknown as ViewStyle)
@@ -54,6 +59,67 @@ function getShortestAngleDelta(currentAngle: number, previousAngle: number) {
   if (delta < -Math.PI) delta += Math.PI * 2;
 
   return delta;
+}
+
+function buildSmoothPath(points: Point[]) {
+  if (points.length < 2) return '';
+
+  let path = `M ${points[0].x} ${points[0].y}`;
+
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const previous = points[i - 1] ?? points[i];
+    const current = points[i];
+    const next = points[i + 1];
+    const after = points[i + 2] ?? next;
+
+    const cp1 = {
+      x: current.x + (next.x - previous.x) / 6,
+      y: current.y + (next.y - previous.y) / 6,
+    };
+    const cp2 = {
+      x: next.x - (after.x - current.x) / 6,
+      y: next.y - (after.y - current.y) / 6,
+    };
+
+    path += ` C ${cp1.x} ${cp1.y}, ${cp2.x} ${cp2.y}, ${next.x} ${next.y}`;
+  }
+
+  return path;
+}
+
+function makeRuggedWirePath({
+  startX,
+  endX,
+  baseY,
+  sag,
+  slack,
+  yJitter,
+  xJitter,
+}: {
+  startX: number;
+  endX: number;
+  baseY: number;
+  sag: number;
+  slack: number;
+  yJitter: number[];
+  xJitter: number[];
+}) {
+  const count = yJitter.length;
+  const points = Array.from({ length: count }).map((_, index) => {
+    const t = index / (count - 1);
+    const arch = Math.sin(Math.PI * t);
+    const ruggedness = slack * arch;
+
+    return {
+      x: startX + (endX - startX) * t + (xJitter[index] ?? 0) * ruggedness,
+      y: baseY + sag * arch + (yJitter[index] ?? 0) * ruggedness,
+    };
+  });
+
+  points[0] = { x: startX, y: baseY };
+  points[points.length - 1] = { x: endX, y: baseY };
+
+  return buildSmoothPath(points);
 }
 
 export default function VhsMinigame() {
@@ -288,33 +354,39 @@ export default function VhsMinigame() {
       <Text style={styles.label}>Minigame</Text>
       <Text style={styles.title}>Damaged VHS Cassette</Text>
       <Text style={styles.text}>
-        Two tape runs have sagged loose between the reels. Turn the left reel to
+        Two tape runs have slipped out across the cassette. Turn the left reel to
         tighten the upper tape and the right reel to tighten the lower tape.
       </Text>
 
       <View style={styles.vhsBody}>
-        <View style={styles.windowRow}>
-          <VhsWheel
-            label="Left reel"
-            rotation={`${leftWheel}deg`}
-            onForward={turnLeftForward}
-            onBackward={turnLeftBackward}
-            onInteractionStart={() => setWheelIsActive(true)}
-            onInteractionEnd={() => setWheelIsActive(false)}
-          />
+        <View style={styles.wheelDeck}>
+          <View style={styles.windowRow}>
+            <VhsWheel
+              label="Left reel"
+              rotation={`${leftWheel}deg`}
+              onForward={turnLeftForward}
+              onBackward={turnLeftBackward}
+              onInteractionStart={() => setWheelIsActive(true)}
+              onInteractionEnd={() => setWheelIsActive(false)}
+            />
 
-          <View style={styles.tapeWindow}>
-            <DualTapeWindow phase={phase} upperSlack={upperSlack} lowerSlack={lowerSlack} />
+            <View style={styles.tapeWindow}>
+              <Text style={styles.tapeWindowText}>PHONE CALL</Text>
+            </View>
+
+            <VhsWheel
+              label="Right reel"
+              rotation={`${rightWheel}deg`}
+              onForward={turnRightForward}
+              onBackward={turnRightBackward}
+              onInteractionStart={() => setWheelIsActive(true)}
+              onInteractionEnd={() => setWheelIsActive(false)}
+            />
           </View>
 
-          <VhsWheel
-            label="Right reel"
-            rotation={`${rightWheel}deg`}
-            onForward={turnRightForward}
-            onBackward={turnRightBackward}
-            onInteractionStart={() => setWheelIsActive(true)}
-            onInteractionEnd={() => setWheelIsActive(false)}
-          />
+          <View style={styles.tapeOverlayHost} pointerEvents="none">
+            <DualTapeOverlay phase={phase} upperSlack={upperSlack} lowerSlack={lowerSlack} />
+          </View>
         </View>
 
         <View style={styles.labelStrip}>
@@ -352,7 +424,7 @@ export default function VhsMinigame() {
   );
 }
 
-function DualTapeWindow({
+function DualTapeOverlay({
   phase,
   upperSlack,
   lowerSlack,
@@ -368,51 +440,69 @@ function DualTapeWindow({
     return React.createElement(
       'svg',
       {
-        viewBox: '0 0 220 170',
+        viewBox: '0 0 440 270',
+        preserveAspectRatio: 'none',
+        pointerEvents: 'none',
         style: {
           width: '100%',
-          height: '100%',
+          height: '270px',
+          overflow: 'visible',
           display: 'block',
         },
       },
-      React.createElement('rect', {
-        x: 0,
-        y: 0,
-        width: 220,
-        height: 170,
-        rx: 12,
-        fill: '#0f0f0f',
+      React.createElement(RuggedWire, {
+        key: 'upper-wire',
+        baseY: 64,
+        maxSag: 74,
+        slack: activeUpperSlack,
+        jitter: [0, -18, 12, -16, 20, -10, 14, 0],
+        xJitter: [0, 10, -8, 7, -10, 6, -5, 0],
       }),
-      React.createElement(WirePath, {
-        key: 'upper',
-        y: 42,
-        sag: 62 * activeUpperSlack,
-        label: 'upper',
+      React.createElement(RuggedWire, {
+        key: 'lower-wire',
+        baseY: 164,
+        maxSag: 82,
+        slack: activeLowerSlack,
+        jitter: [0, 14, -12, 18, -16, 11, -9, 0],
+        xJitter: [0, -7, 9, -11, 8, -6, 7, 0],
       }),
-      React.createElement(WirePath, {
-        key: 'lower',
-        y: 126,
-        sag: 36 * activeLowerSlack,
-        label: 'lower',
-      }),
-      React.createElement('circle', { cx: 12, cy: 42, r: 8, fill: '#737373', stroke: '#d6d3d1', strokeWidth: 3 }),
-      React.createElement('circle', { cx: 208, cy: 42, r: 8, fill: '#737373', stroke: '#d6d3d1', strokeWidth: 3 }),
-      React.createElement('circle', { cx: 12, cy: 126, r: 8, fill: '#737373', stroke: '#d6d3d1', strokeWidth: 3 }),
-      React.createElement('circle', { cx: 208, cy: 126, r: 8, fill: '#737373', stroke: '#d6d3d1', strokeWidth: 3 })
+      React.createElement('circle', { cx: 64, cy: 64, r: 7, fill: '#1f1f1f', stroke: '#f0f0f0', strokeWidth: 2.5 }),
+      React.createElement('circle', { cx: 376, cy: 64, r: 7, fill: '#1f1f1f', stroke: '#f0f0f0', strokeWidth: 2.5 }),
+      React.createElement('circle', { cx: 64, cy: 164, r: 7, fill: '#1f1f1f', stroke: '#f0f0f0', strokeWidth: 2.5 }),
+      React.createElement('circle', { cx: 376, cy: 164, r: 7, fill: '#1f1f1f', stroke: '#f0f0f0', strokeWidth: 2.5 })
     );
   }
 
   return (
-    <View style={styles.fallbackTapeWindow}>
-      <View style={[styles.fallbackWire, { top: 42 + 40 * activeUpperSlack }]} />
-      <View style={[styles.fallbackWire, { top: 126 + 18 * activeLowerSlack }]} />
+    <View style={styles.fallbackTapeOverlay}>
+      <View style={[styles.fallbackWire, { top: 64 + 58 * activeUpperSlack }]} />
+      <View style={[styles.fallbackWire, { top: 164 + 64 * activeLowerSlack }]} />
     </View>
   );
 }
 
-function WirePath({ y, sag }: { y: number; sag: number; label: string }) {
-  const controlY = y + sag;
-  const d = `M 12 ${y} C 62 ${controlY}, 158 ${controlY}, 208 ${y}`;
+function RuggedWire({
+  baseY,
+  maxSag,
+  slack,
+  jitter,
+  xJitter,
+}: {
+  baseY: number;
+  maxSag: number;
+  slack: number;
+  jitter: number[];
+  xJitter: number[];
+}) {
+  const d = makeRuggedWirePath({
+    startX: 64,
+    endX: 376,
+    baseY,
+    sag: maxSag * slack,
+    slack,
+    yJitter: jitter,
+    xJitter,
+  });
 
   return React.createElement(
     React.Fragment,
@@ -420,24 +510,27 @@ function WirePath({ y, sag }: { y: number; sag: number; label: string }) {
     React.createElement('path', {
       d,
       fill: 'none',
-      stroke: '#4a4a4a',
-      strokeWidth: 11,
+      stroke: '#2f2f2f',
+      strokeWidth: 13,
       strokeLinecap: 'round',
+      strokeLinejoin: 'round',
     }),
     React.createElement('path', {
       d,
       fill: 'none',
-      stroke: '#c7c7c7',
-      strokeWidth: 7,
+      stroke: '#bdbdbd',
+      strokeWidth: 8,
       strokeLinecap: 'round',
+      strokeLinejoin: 'round',
     }),
     React.createElement('path', {
       d,
       fill: 'none',
-      stroke: '#f0f0f0',
+      stroke: '#eeeeee',
       strokeWidth: 2,
       strokeLinecap: 'round',
-      opacity: 0.75,
+      strokeLinejoin: 'round',
+      opacity: 0.85,
     })
   );
 }
@@ -572,12 +665,21 @@ const styles = StyleSheet.create({
     borderColor: '#111111',
     padding: 18,
     gap: 16,
+    overflow: 'visible',
+  },
+  wheelDeck: {
+    position: 'relative',
+    minHeight: 214,
+    overflow: 'visible',
+    zIndex: 1,
   },
   windowRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+    position: 'relative',
+    zIndex: 1,
   },
   wheelWrap: {
     alignItems: 'center',
@@ -634,23 +736,42 @@ const styles = StyleSheet.create({
     backgroundColor: '#3f3f46',
   },
   tapeWindow: {
-    flex: 1.65,
-    minHeight: 172,
+    flex: 1.35,
+    minHeight: 132,
     borderRadius: 14,
     backgroundColor: '#0f0f0f',
     borderWidth: 3,
     borderColor: '#737373',
-    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    opacity: 0.92,
   },
-  fallbackTapeWindow: {
-    flex: 1,
-    minHeight: 172,
-    position: 'relative',
+  tapeWindowText: {
+    color: '#737373',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  tapeOverlayHost: {
+    position: 'absolute',
+    left: -6,
+    right: -6,
+    top: 0,
+    height: 270,
+    zIndex: 20,
+    overflow: 'visible',
+  },
+  fallbackTapeOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: 270,
   },
   fallbackWire: {
     position: 'absolute',
-    left: 10,
-    right: 10,
+    left: 18,
+    right: 18,
     height: 8,
     borderRadius: 8,
     backgroundColor: '#c7c7c7',
