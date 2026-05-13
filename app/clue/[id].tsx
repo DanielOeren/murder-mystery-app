@@ -19,10 +19,13 @@ export default function ClueDetailScreen() {
   const [gifStatus, setGifStatus] = useState('');
   const [pngStatus, setPngStatus] = useState('');
   const [gifUrl, setGifUrl] = useState<string | null>(null);
-  const [pngUrl, setPngUrl] = useState<string | null>(null);
+  const [pngUrls, setPngUrls] = useState<string[]>([]);
+  const [activePngIndex, setActivePngIndex] = useState(0);
 
   const clue = clues.find((item) => item.id === id);
   const content = clue ? getClueContent(clue.id) : undefined;
+  const pngPaths = content?.pngPaths ?? (content?.pngPath ? [content.pngPath] : []);
+  const activePngUrl = pngUrls[activePngIndex] ?? null;
 
   useEffect(() => {
     setGifUrl(null);
@@ -34,13 +37,14 @@ export default function ClueDetailScreen() {
   }, [clue?.id, content?.gifPath]);
 
   useEffect(() => {
-    setPngUrl(null);
+    setPngUrls([]);
     setPngStatus('');
+    setActivePngIndex(0);
 
-    if (!clue || !content?.pngPath || !isClueUnlocked(clue.id)) return;
+    if (!clue || pngPaths.length === 0 || !isClueUnlocked(clue.id)) return;
 
-    void loadPng(content.pngPath);
-  }, [clue?.id, content?.pngPath]);
+    void loadPngGallery(pngPaths);
+  }, [clue?.id, pngPaths.join('|')]);
 
   async function openPdf(clueId: string) {
     setPdfStatus('Opening PDF...');
@@ -102,21 +106,42 @@ export default function ClueDetailScreen() {
     setGifStatus('');
   }
 
-  async function loadPng(pngPath: string) {
-    setPngStatus('Loading PNG...');
+  async function loadPngGallery(paths: string[]) {
+    setPngStatus('Loading images...');
 
-    const { data, error } = await supabase.storage
-      .from('clue-pngs')
-      .createSignedUrl(pngPath, 60 * 10);
+    const signedUrls: string[] = [];
 
-    if (error) {
-      console.error(error);
-      setPngStatus(error.message);
-      return;
+    for (const pngPath of paths) {
+      const { data, error } = await supabase.storage
+        .from('clue-pngs')
+        .createSignedUrl(pngPath, 60 * 10);
+
+      if (error) {
+        console.error(error);
+        setPngStatus(error.message);
+        return;
+      }
+
+      signedUrls.push(data.signedUrl);
     }
 
-    setPngUrl(data.signedUrl);
+    setPngUrls(signedUrls);
+    setActivePngIndex(0);
     setPngStatus('');
+  }
+
+  function showPreviousPng() {
+    setActivePngIndex((current) => {
+      if (pngUrls.length === 0) return 0;
+      return current === 0 ? pngUrls.length - 1 : current - 1;
+    });
+  }
+
+  function showNextPng() {
+    setActivePngIndex((current) => {
+      if (pngUrls.length === 0) return 0;
+      return current === pngUrls.length - 1 ? 0 : current + 1;
+    });
   }
 
   if (!clue) {
@@ -155,15 +180,28 @@ export default function ClueDetailScreen() {
       <Text style={styles.title}>{content.title}</Text>
       {content.summary ? <Text style={styles.text}>{content.summary}</Text> : null}
 
-      {content.pngPath ? (
+      {pngPaths.length > 0 ? (
         <View style={styles.mediaCard}>
-          {pngUrl ? (
-            <Image source={{ uri: pngUrl }} style={styles.mediaImage} resizeMode="contain" />
+          {activePngUrl ? (
+            <>
+              <Image source={{ uri: activePngUrl }} style={styles.mediaImage} resizeMode="contain" />
+              <View style={styles.galleryControls}>
+                <Pressable style={styles.galleryButton} onPress={showPreviousPng}>
+                  <Text style={styles.galleryButtonText}>‹ Previous</Text>
+                </Pressable>
+                <Text style={styles.galleryCounter}>
+                  {activePngIndex + 1} / {pngUrls.length}
+                </Text>
+                <Pressable style={styles.galleryButton} onPress={showNextPng}>
+                  <Text style={styles.galleryButtonText}>Next ›</Text>
+                </Pressable>
+              </View>
+            </>
           ) : (
-            <Text style={styles.statusText}>{pngStatus || 'PNG not loaded.'}</Text>
+            <Text style={styles.statusText}>{pngStatus || 'Images not loaded.'}</Text>
           )}
-          <Pressable style={styles.secondaryButton} onPress={() => void loadPng(content.pngPath!)}>
-            <Text style={styles.secondaryButtonText}>Reload PNG</Text>
+          <Pressable style={styles.secondaryButton} onPress={() => void loadPngGallery(pngPaths)}>
+            <Text style={styles.secondaryButtonText}>Reload images</Text>
           </Pressable>
         </View>
       ) : null}
@@ -222,6 +260,31 @@ const styles = StyleSheet.create({
     height: 360,
     borderRadius: 12,
     backgroundColor: '#000000',
+  },
+  galleryControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  galleryButton: {
+    flex: 1,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#e5e5e5',
+    alignItems: 'center',
+  },
+  galleryButtonText: {
+    color: '#111111',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  galleryCounter: {
+    color: 'white',
+    fontSize: 15,
+    fontWeight: '900',
+    minWidth: 48,
+    textAlign: 'center',
   },
   button: {
     padding: 16,
