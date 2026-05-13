@@ -18,6 +18,8 @@ const VHS_STATE_PREFIX = 'vhsMinigameState';
 const VHS_AUDIO_PATH = '/audio/vhs-phone-call.mp3';
 const WHEEL_CENTER = 50;
 const WHEEL_MOVE_THRESHOLD_RADIANS = 0.12;
+const UNTANGLE_FORWARD_STEP = 1.2;
+const UNTANGLE_BACKWARD_STEP = 0.3;
 
 type VhsPhase = 'tangled' | 'ready' | 'playing' | 'ended';
 
@@ -68,8 +70,8 @@ export default function VhsMinigame() {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const tangleAmount = useMemo(
-    () => Math.max(0, 100 - untangleProgress),
+  const tangleSlack = useMemo(
+    () => clamp((100 - untangleProgress) / 100, 0, 1),
     [untangleProgress]
   );
 
@@ -138,13 +140,13 @@ export default function VhsMinigame() {
 
   useEffect(() => {
     if (phase === 'tangled') {
-      setStatus('The tape is completely tangled. Turn the wheels until the string is straight.');
+      setStatus('Loose tape is hanging out of the cassette. Turn the reels until it is pulled tight.');
     } else if (phase === 'ready') {
-      setStatus('The tape is untangled and at the start. Press play.');
+      setStatus('The tape is tight and back on the reels. Press play.');
     } else if (phase === 'playing') {
       setStatus('Playing phone call...');
     } else if (phase === 'ended') {
-      setStatus('The tape is at the end. Turn the wheels backwards to rewind.');
+      setStatus('The tape is at the end. Turn the reels backwards to rewind.');
     }
   }, [phase]);
 
@@ -154,7 +156,7 @@ export default function VhsMinigame() {
 
     if (phase === 'tangled') {
       setUntangleProgress((current) => {
-        const next = clamp(current + 5, 0, 100);
+        const next = clamp(current + UNTANGLE_FORWARD_STEP, 0, 100);
         if (next >= 100) {
           setPhase('ready');
           setTapePosition(0);
@@ -165,10 +167,7 @@ export default function VhsMinigame() {
     }
 
     if (phase === 'ended') {
-      setTapePosition((current) => {
-        const next = clamp(current + 3, 0, 100);
-        return next;
-      });
+      setTapePosition((current) => clamp(current + 3, 0, 100));
     }
   }
 
@@ -177,7 +176,7 @@ export default function VhsMinigame() {
     setRightWheel((current) => current + 22);
 
     if (phase === 'tangled') {
-      setUntangleProgress((current) => clamp(current - 2, 0, 100));
+      setUntangleProgress((current) => clamp(current - UNTANGLE_BACKWARD_STEP, 0, 100));
       return;
     }
 
@@ -244,8 +243,9 @@ export default function VhsMinigame() {
       <Text style={styles.label}>Minigame</Text>
       <Text style={styles.title}>Damaged VHS Cassette</Text>
       <Text style={styles.text}>
-        The tape has spilled out and tangled. Turn the wheels to straighten it.
-        When it is untangled, press play to hear the phone call.
+        The tape has spilled out and tangled. Turn the wheels to pull the loose
+        tape back into place. When it is tight again, press play to hear the
+        phone call.
       </Text>
 
       <View style={styles.vhsBody}>
@@ -260,22 +260,7 @@ export default function VhsMinigame() {
           />
 
           <View style={styles.tapeWindow}>
-            <View style={styles.tangleArea}>
-              {phase === 'tangled' ? (
-                <>
-                  <View style={[styles.tangleLoop, { width: 120 - tangleAmount * 0.35, transform: [{ rotate: `${20 + tangleAmount * 0.6}deg` }] }]} />
-                  <View style={[styles.tangleLoop, { width: 90 + tangleAmount * 0.2, transform: [{ rotate: `${-30 - tangleAmount * 0.4}deg` }] }]} />
-                  <View style={[styles.tangleLoop, { width: 70 + tangleAmount * 0.25, transform: [{ rotate: `${55 - tangleAmount * 0.3}deg` }] }]} />
-                </>
-              ) : (
-                <View style={styles.straightTape} />
-              )}
-            </View>
-            <Text style={styles.progressText}>
-              {phase === 'tangled'
-                ? `Untangled: ${Math.round(untangleProgress)}%`
-                : `Tape position: ${Math.round(tapePosition)}%`}
-            </Text>
+            <TapeBetweenReels phase={phase} slack={tangleSlack} />
           </View>
 
           <VhsWheel
@@ -320,6 +305,71 @@ export default function VhsMinigame() {
         <Text style={styles.secondaryButtonText}>Leave and return later</Text>
       </Pressable>
     </ScrollView>
+  );
+}
+
+function TapeBetweenReels({ phase, slack }: { phase: VhsPhase; slack: number }) {
+  if (phase !== 'tangled') {
+    return (
+      <View style={styles.tapeStage}>
+        <View style={styles.leftAnchor} />
+        <View style={styles.rightAnchor} />
+        <View style={styles.tightTape} />
+      </View>
+    );
+  }
+
+  const knotWidth = 52 + slack * 74;
+  const knotHeight = 34 + slack * 50;
+  const knotTop = 50 + slack * 34;
+  const sideDrop = 26 + slack * 48;
+  const looseConnectorWidth = `${32 + (1 - slack) * 24}%`;
+
+  return (
+    <View style={styles.tapeStage}>
+      <View style={styles.leftAnchor} />
+      <View style={styles.rightAnchor} />
+
+      <View style={[styles.reelTapeLeft, { width: looseConnectorWidth }]} />
+      <View style={[styles.reelTapeRight, { width: looseConnectorWidth }]} />
+
+      <View
+        style={[
+          styles.leftHangingTape,
+          {
+            height: sideDrop,
+            transform: [{ rotate: `${-18 - slack * 22}deg` }],
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.rightHangingTape,
+          {
+            height: sideDrop,
+            transform: [{ rotate: `${18 + slack * 22}deg` }],
+          },
+        ]}
+      />
+
+      <View
+        style={[
+          styles.hangingKnot,
+          {
+            width: knotWidth,
+            height: knotHeight,
+            top: knotTop,
+            opacity: 0.35 + slack * 0.65,
+          },
+        ]}
+      >
+        <View style={[styles.innerLoop, { transform: [{ rotate: `${26 + slack * 20}deg` }] }]} />
+        <View style={[styles.innerLoop, { transform: [{ rotate: `${-34 - slack * 18}deg` }] }]} />
+        <View style={[styles.innerLoopSmall, { transform: [{ rotate: `${70 - slack * 30}deg` }] }]} />
+      </View>
+
+      <View style={[styles.tightTapeGhost, { opacity: 1 - slack }]} />
+    </View>
   );
 }
 
@@ -458,7 +508,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
   },
   wheelWrap: {
     alignItems: 'center',
@@ -515,39 +565,120 @@ const styles = StyleSheet.create({
     backgroundColor: '#3f3f46',
   },
   tapeWindow: {
-    flex: 1.35,
-    minHeight: 126,
+    flex: 1.5,
+    minHeight: 152,
     borderRadius: 14,
     backgroundColor: '#0f0f0f',
     borderWidth: 3,
     borderColor: '#737373',
-    padding: 12,
-    justifyContent: 'center',
-    gap: 12,
+    overflow: 'hidden',
   },
-  tangleArea: {
-    minHeight: 72,
-    alignItems: 'center',
-    justifyContent: 'center',
+  tapeStage: {
+    flex: 1,
+    minHeight: 152,
+    position: 'relative',
   },
-  tangleLoop: {
+  leftAnchor: {
     position: 'absolute',
-    height: 34,
-    borderRadius: 30,
+    left: -2,
+    top: 38,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#737373',
+    borderWidth: 3,
+    borderColor: '#b8b8b8',
+  },
+  rightAnchor: {
+    position: 'absolute',
+    right: -2,
+    top: 38,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#737373',
+    borderWidth: 3,
+    borderColor: '#b8b8b8',
+  },
+  reelTapeLeft: {
+    position: 'absolute',
+    left: 8,
+    top: 46,
+    height: 7,
+    borderRadius: 8,
+    backgroundColor: '#b8b8b8',
+  },
+  reelTapeRight: {
+    position: 'absolute',
+    right: 8,
+    top: 46,
+    height: 7,
+    borderRadius: 8,
+    backgroundColor: '#b8b8b8',
+  },
+  leftHangingTape: {
+    position: 'absolute',
+    left: '29%',
+    top: 48,
+    width: 7,
+    borderRadius: 8,
+    backgroundColor: '#b8b8b8',
+    transformOrigin: 'top',
+  } as ViewStyle,
+  rightHangingTape: {
+    position: 'absolute',
+    right: '29%',
+    top: 48,
+    width: 7,
+    borderRadius: 8,
+    backgroundColor: '#b8b8b8',
+    transformOrigin: 'top',
+  } as ViewStyle,
+  hangingKnot: {
+    position: 'absolute',
+    alignSelf: 'center',
+    borderRadius: 44,
+    borderWidth: 6,
+    borderColor: '#b8b8b8',
+    backgroundColor: 'transparent',
+  },
+  innerLoop: {
+    position: 'absolute',
+    left: '18%',
+    top: '22%',
+    width: '64%',
+    height: '48%',
+    borderRadius: 40,
     borderWidth: 4,
     borderColor: '#b8b8b8',
   },
-  straightTape: {
-    width: '92%',
+  innerLoopSmall: {
+    position: 'absolute',
+    left: '32%',
+    top: '34%',
+    width: '36%',
+    height: '30%',
+    borderRadius: 24,
+    borderWidth: 4,
+    borderColor: '#b8b8b8',
+  },
+  tightTape: {
+    position: 'absolute',
+    left: 8,
+    right: 8,
+    top: 72,
     height: 8,
     borderRadius: 8,
     backgroundColor: '#b8b8b8',
   },
-  progressText: {
-    color: '#f5d08a',
-    fontSize: 13,
-    fontWeight: '800',
-    textAlign: 'center',
+  tightTapeGhost: {
+    position: 'absolute',
+    left: 8,
+    right: 8,
+    top: 72,
+    height: 8,
+    borderRadius: 8,
+    backgroundColor: '#b8b8b8',
   },
   labelStrip: {
     backgroundColor: '#e7e5e4',
