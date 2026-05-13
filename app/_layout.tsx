@@ -22,6 +22,10 @@ export default function RootLayout() {
           options={{ title: 'Minigame' }}
         />
         <Stack.Screen
+          name="minigames/vhs"
+          options={{ title: 'VHS Cassette' }}
+        />
+        <Stack.Screen
           name="admin"
           options={{ title: 'Admin' }}
         />
