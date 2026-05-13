@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GestureResponderEvent,
   Platform,
@@ -18,14 +18,16 @@ const VHS_STATE_PREFIX = 'vhsMinigameState';
 const VHS_AUDIO_PATH = '/audio/vhs-phone-call.mp3';
 const WHEEL_CENTER = 50;
 const WHEEL_MOVE_THRESHOLD_RADIANS = 0.12;
-const UNTANGLE_FORWARD_STEP = 1.2;
-const UNTANGLE_BACKWARD_STEP = 0.3;
+const WIRE_TIGHTEN_STEP = 1.45;
+const WIRE_LOOSEN_STEP = 0.35;
 
 type VhsPhase = 'tangled' | 'ready' | 'playing' | 'ended';
 
 type VhsSaveState = {
   phase: VhsPhase;
-  untangleProgress: number;
+  upperTightness?: number;
+  lowerTightness?: number;
+  untangleProgress?: number;
   tapePosition: number;
   leftWheel: number;
   rightWheel: number;
@@ -60,19 +62,24 @@ export default function VhsMinigame() {
   const storageKey = `${VHS_STATE_PREFIX}:${team?.id ?? 'local'}:${VHS_MINIGAME_KEY}`;
 
   const [phase, setPhase] = useState<VhsPhase>('tangled');
-  const [untangleProgress, setUntangleProgress] = useState(0);
+  const [upperTightness, setUpperTightness] = useState(0);
+  const [lowerTightness, setLowerTightness] = useState(0);
   const [tapePosition, setTapePosition] = useState(0);
   const [leftWheel, setLeftWheel] = useState(0);
   const [rightWheel, setRightWheel] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [wheelIsActive, setWheelIsActive] = useState(false);
-  const [status, setStatus] = useState('The tape is completely tangled. Turn the wheels.');
+  const [status, setStatus] = useState('Two loose tape runs are hanging out of the cassette.');
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const tangleSlack = useMemo(
-    () => clamp((100 - untangleProgress) / 100, 0, 1),
-    [untangleProgress]
+  const upperSlack = useMemo(
+    () => (phase === 'tangled' ? clamp((100 - upperTightness) / 100, 0, 1) : 0),
+    [phase, upperTightness]
+  );
+  const lowerSlack = useMemo(
+    () => (phase === 'tangled' ? clamp((100 - lowerTightness) / 100, 0, 1) : 0),
+    [phase, lowerTightness]
   );
 
   useEffect(() => {
@@ -85,8 +92,10 @@ export default function VhsMinigame() {
         const saved = await AsyncStorage.getItem(storageKey);
         if (saved) {
           const parsed = JSON.parse(saved) as VhsSaveState;
+          const legacyProgress = parsed.untangleProgress ?? 0;
           setPhase(parsed.phase ?? 'tangled');
-          setUntangleProgress(parsed.untangleProgress ?? 0);
+          setUpperTightness(parsed.upperTightness ?? legacyProgress ?? 0);
+          setLowerTightness(parsed.lowerTightness ?? legacyProgress ?? 0);
           setTapePosition(parsed.tapePosition ?? 0);
           setLeftWheel(parsed.leftWheel ?? 0);
           setRightWheel(parsed.rightWheel ?? 0);
@@ -106,7 +115,8 @@ export default function VhsMinigame() {
 
     const stateToSave: VhsSaveState = {
       phase,
-      untangleProgress,
+      upperTightness,
+      lowerTightness,
       tapePosition,
       leftWheel,
       rightWheel,
@@ -115,7 +125,14 @@ export default function VhsMinigame() {
     AsyncStorage.setItem(storageKey, JSON.stringify(stateToSave)).catch((error) => {
       console.warn('Could not save VHS minigame state:', error);
     });
-  }, [phase, untangleProgress, tapePosition, leftWheel, rightWheel, loaded, unlocked, storageKey]);
+  }, [phase, upperTightness, lowerTightness, tapePosition, leftWheel, rightWheel, loaded, unlocked, storageKey]);
+
+  useEffect(() => {
+    if (phase === 'tangled' && upperTightness >= 100 && lowerTightness >= 100) {
+      setPhase('ready');
+      setTapePosition(0);
+    }
+  }, [phase, upperTightness, lowerTightness]);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -128,7 +145,7 @@ export default function VhsMinigame() {
     audio.onended = () => {
       setPhase('ended');
       setTapePosition(100);
-      setStatus('The tape has reached the end. Rewind the wheels back to start to hear it again.');
+      setStatus('The tape has reached the end. Rewind the reels back to start to hear it again.');
     };
 
     return () => {
@@ -140,55 +157,82 @@ export default function VhsMinigame() {
 
   useEffect(() => {
     if (phase === 'tangled') {
-      setStatus('Loose tape is hanging out of the cassette. Turn the reels until it is pulled tight.');
+      if (upperTightness >= 100 && lowerTightness < 100) {
+        setStatus('The upper tape run is tight. Turn the right reel to tighten the lower run.');
+      } else if (lowerTightness >= 100 && upperTightness < 100) {
+        setStatus('The lower tape run is tight. Turn the left reel to tighten the upper run.');
+      } else {
+        setStatus('The upper and lower tape runs are hanging loose. Turn each reel to pull its tape tight.');
+      }
     } else if (phase === 'ready') {
-      setStatus('The tape is tight and back on the reels. Press play.');
+      setStatus('Both tape runs are tight and aligned. Press play.');
     } else if (phase === 'playing') {
       setStatus('Playing phone call...');
     } else if (phase === 'ended') {
-      setStatus('The tape is at the end. Turn the reels backwards to rewind.');
+      setStatus('The tape is at the end. Turn a reel backwards to rewind.');
     }
-  }, [phase]);
+  }, [phase, upperTightness, lowerTightness]);
 
-  function turnForward() {
+  function turnLeftForward() {
     setLeftWheel((current) => current + 22);
-    setRightWheel((current) => current - 22);
 
     if (phase === 'tangled') {
-      setUntangleProgress((current) => {
-        const next = clamp(current + UNTANGLE_FORWARD_STEP, 0, 100);
-        if (next >= 100) {
-          setPhase('ready');
-          setTapePosition(0);
-        }
-        return next;
-      });
+      setUpperTightness((current) => clamp(current + WIRE_TIGHTEN_STEP, 0, 100));
       return;
     }
 
     if (phase === 'ended') {
-      setTapePosition((current) => clamp(current + 3, 0, 100));
+      rewindTape();
     }
   }
 
-  function turnBackward() {
+  function turnLeftBackward() {
     setLeftWheel((current) => current - 22);
-    setRightWheel((current) => current + 22);
 
     if (phase === 'tangled') {
-      setUntangleProgress((current) => clamp(current - UNTANGLE_BACKWARD_STEP, 0, 100));
+      setUpperTightness((current) => clamp(current - WIRE_LOOSEN_STEP, 0, 100));
       return;
     }
 
     if (phase === 'ended') {
-      setTapePosition((current) => {
-        const next = clamp(current - 5, 0, 100);
-        if (next <= 0) {
-          setPhase('ready');
-        }
-        return next;
-      });
+      rewindTape();
     }
+  }
+
+  function turnRightForward() {
+    setRightWheel((current) => current + 22);
+
+    if (phase === 'tangled') {
+      setLowerTightness((current) => clamp(current + WIRE_TIGHTEN_STEP, 0, 100));
+      return;
+    }
+
+    if (phase === 'ended') {
+      rewindTape();
+    }
+  }
+
+  function turnRightBackward() {
+    setRightWheel((current) => current - 22);
+
+    if (phase === 'tangled') {
+      setLowerTightness((current) => clamp(current - WIRE_LOOSEN_STEP, 0, 100));
+      return;
+    }
+
+    if (phase === 'ended') {
+      rewindTape();
+    }
+  }
+
+  function rewindTape() {
+    setTapePosition((current) => {
+      const next = clamp(current - 5, 0, 100);
+      if (next <= 0) {
+        setPhase('ready');
+      }
+      return next;
+    });
   }
 
   async function playTape() {
@@ -217,7 +261,8 @@ export default function VhsMinigame() {
     audioRef.current?.pause();
     if (audioRef.current) audioRef.current.currentTime = 0;
     setPhase('tangled');
-    setUntangleProgress(0);
+    setUpperTightness(0);
+    setLowerTightness(0);
     setTapePosition(0);
     setLeftWheel(0);
     setRightWheel(0);
@@ -243,9 +288,8 @@ export default function VhsMinigame() {
       <Text style={styles.label}>Minigame</Text>
       <Text style={styles.title}>Damaged VHS Cassette</Text>
       <Text style={styles.text}>
-        The tape has spilled out and tangled. Turn the wheels to pull the loose
-        tape back into place. When it is tight again, press play to hear the
-        phone call.
+        Two tape runs have sagged loose between the reels. Turn the left reel to
+        tighten the upper tape and the right reel to tighten the lower tape.
       </Text>
 
       <View style={styles.vhsBody}>
@@ -253,28 +297,28 @@ export default function VhsMinigame() {
           <VhsWheel
             label="Left reel"
             rotation={`${leftWheel}deg`}
-            onForward={turnForward}
-            onBackward={turnBackward}
+            onForward={turnLeftForward}
+            onBackward={turnLeftBackward}
             onInteractionStart={() => setWheelIsActive(true)}
             onInteractionEnd={() => setWheelIsActive(false)}
           />
 
           <View style={styles.tapeWindow}>
-            <TapeBetweenReels phase={phase} slack={tangleSlack} />
+            <DualTapeWindow phase={phase} upperSlack={upperSlack} lowerSlack={lowerSlack} />
           </View>
 
           <VhsWheel
             label="Right reel"
             rotation={`${rightWheel}deg`}
-            onForward={turnForward}
-            onBackward={turnBackward}
+            onForward={turnRightForward}
+            onBackward={turnRightBackward}
             onInteractionStart={() => setWheelIsActive(true)}
             onInteractionEnd={() => setWheelIsActive(false)}
           />
         </View>
 
         <View style={styles.labelStrip}>
-          <Text style={styles.vhsLabel}>SJOVNABLISK ARCHIVE TAPE</Text>
+          <Text style={styles.vhsLabel}>ARCHIVE TAPE</Text>
         </View>
 
         <View style={styles.controlsRow}>
@@ -297,7 +341,7 @@ export default function VhsMinigame() {
         <Text style={styles.label}>Audio file</Text>
         <Text style={styles.hint}>
           Place the phone-call audio at public/audio/vhs-phone-call.mp3. The app
-          only plays it after the tape is untangled.
+          only plays it after both tape runs are tight.
         </Text>
       </View>
 
@@ -308,68 +352,93 @@ export default function VhsMinigame() {
   );
 }
 
-function TapeBetweenReels({ phase, slack }: { phase: VhsPhase; slack: number }) {
-  if (phase !== 'tangled') {
-    return (
-      <View style={styles.tapeStage}>
-        <View style={styles.leftAnchor} />
-        <View style={styles.rightAnchor} />
-        <View style={styles.tightTape} />
-      </View>
+function DualTapeWindow({
+  phase,
+  upperSlack,
+  lowerSlack,
+}: {
+  phase: VhsPhase;
+  upperSlack: number;
+  lowerSlack: number;
+}) {
+  const activeUpperSlack = phase === 'tangled' ? upperSlack : 0;
+  const activeLowerSlack = phase === 'tangled' ? lowerSlack : 0;
+
+  if (Platform.OS === 'web') {
+    return React.createElement(
+      'svg',
+      {
+        viewBox: '0 0 220 170',
+        style: {
+          width: '100%',
+          height: '100%',
+          display: 'block',
+        },
+      },
+      React.createElement('rect', {
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 170,
+        rx: 12,
+        fill: '#0f0f0f',
+      }),
+      React.createElement(WirePath, {
+        key: 'upper',
+        y: 42,
+        sag: 62 * activeUpperSlack,
+        label: 'upper',
+      }),
+      React.createElement(WirePath, {
+        key: 'lower',
+        y: 126,
+        sag: 36 * activeLowerSlack,
+        label: 'lower',
+      }),
+      React.createElement('circle', { cx: 12, cy: 42, r: 8, fill: '#737373', stroke: '#d6d3d1', strokeWidth: 3 }),
+      React.createElement('circle', { cx: 208, cy: 42, r: 8, fill: '#737373', stroke: '#d6d3d1', strokeWidth: 3 }),
+      React.createElement('circle', { cx: 12, cy: 126, r: 8, fill: '#737373', stroke: '#d6d3d1', strokeWidth: 3 }),
+      React.createElement('circle', { cx: 208, cy: 126, r: 8, fill: '#737373', stroke: '#d6d3d1', strokeWidth: 3 })
     );
   }
 
-  const knotWidth = 52 + slack * 74;
-  const knotHeight = 34 + slack * 50;
-  const knotTop = 50 + slack * 34;
-  const sideDrop = 26 + slack * 48;
-  const looseConnectorWidth = `${32 + (1 - slack) * 24}%`;
-
   return (
-    <View style={styles.tapeStage}>
-      <View style={styles.leftAnchor} />
-      <View style={styles.rightAnchor} />
-
-      <View style={[styles.reelTapeLeft, { width: looseConnectorWidth }]} />
-      <View style={[styles.reelTapeRight, { width: looseConnectorWidth }]} />
-
-      <View
-        style={[
-          styles.leftHangingTape,
-          {
-            height: sideDrop,
-            transform: [{ rotate: `${-18 - slack * 22}deg` }],
-          },
-        ]}
-      />
-      <View
-        style={[
-          styles.rightHangingTape,
-          {
-            height: sideDrop,
-            transform: [{ rotate: `${18 + slack * 22}deg` }],
-          },
-        ]}
-      />
-
-      <View
-        style={[
-          styles.hangingKnot,
-          {
-            width: knotWidth,
-            height: knotHeight,
-            top: knotTop,
-            opacity: 0.35 + slack * 0.65,
-          },
-        ]}
-      >
-        <View style={[styles.innerLoop, { transform: [{ rotate: `${26 + slack * 20}deg` }] }]} />
-        <View style={[styles.innerLoop, { transform: [{ rotate: `${-34 - slack * 18}deg` }] }]} />
-        <View style={[styles.innerLoopSmall, { transform: [{ rotate: `${70 - slack * 30}deg` }] }]} />
-      </View>
-
-      <View style={[styles.tightTapeGhost, { opacity: 1 - slack }]} />
+    <View style={styles.fallbackTapeWindow}>
+      <View style={[styles.fallbackWire, { top: 42 + 40 * activeUpperSlack }]} />
+      <View style={[styles.fallbackWire, { top: 126 + 18 * activeLowerSlack }]} />
     </View>
+  );
+}
+
+function WirePath({ y, sag }: { y: number; sag: number; label: string }) {
+  const controlY = y + sag;
+  const d = `M 12 ${y} C 62 ${controlY}, 158 ${controlY}, 208 ${y}`;
+
+  return React.createElement(
+    React.Fragment,
+    null,
+    React.createElement('path', {
+      d,
+      fill: 'none',
+      stroke: '#4a4a4a',
+      strokeWidth: 11,
+      strokeLinecap: 'round',
+    }),
+    React.createElement('path', {
+      d,
+      fill: 'none',
+      stroke: '#c7c7c7',
+      strokeWidth: 7,
+      strokeLinecap: 'round',
+    }),
+    React.createElement('path', {
+      d,
+      fill: 'none',
+      stroke: '#f0f0f0',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      opacity: 0.75,
+    })
   );
 }
 
@@ -565,120 +634,26 @@ const styles = StyleSheet.create({
     backgroundColor: '#3f3f46',
   },
   tapeWindow: {
-    flex: 1.5,
-    minHeight: 152,
+    flex: 1.65,
+    minHeight: 172,
     borderRadius: 14,
     backgroundColor: '#0f0f0f',
     borderWidth: 3,
     borderColor: '#737373',
     overflow: 'hidden',
   },
-  tapeStage: {
+  fallbackTapeWindow: {
     flex: 1,
-    minHeight: 152,
+    minHeight: 172,
     position: 'relative',
   },
-  leftAnchor: {
+  fallbackWire: {
     position: 'absolute',
-    left: -2,
-    top: 38,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#737373',
-    borderWidth: 3,
-    borderColor: '#b8b8b8',
-  },
-  rightAnchor: {
-    position: 'absolute',
-    right: -2,
-    top: 38,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#737373',
-    borderWidth: 3,
-    borderColor: '#b8b8b8',
-  },
-  reelTapeLeft: {
-    position: 'absolute',
-    left: 8,
-    top: 46,
-    height: 7,
-    borderRadius: 8,
-    backgroundColor: '#b8b8b8',
-  },
-  reelTapeRight: {
-    position: 'absolute',
-    right: 8,
-    top: 46,
-    height: 7,
-    borderRadius: 8,
-    backgroundColor: '#b8b8b8',
-  },
-  leftHangingTape: {
-    position: 'absolute',
-    left: '29%',
-    top: 48,
-    width: 7,
-    borderRadius: 8,
-    backgroundColor: '#b8b8b8',
-    transformOrigin: 'top',
-  } as ViewStyle,
-  rightHangingTape: {
-    position: 'absolute',
-    right: '29%',
-    top: 48,
-    width: 7,
-    borderRadius: 8,
-    backgroundColor: '#b8b8b8',
-    transformOrigin: 'top',
-  } as ViewStyle,
-  hangingKnot: {
-    position: 'absolute',
-    alignSelf: 'center',
-    borderRadius: 44,
-    borderWidth: 6,
-    borderColor: '#b8b8b8',
-    backgroundColor: 'transparent',
-  },
-  innerLoop: {
-    position: 'absolute',
-    left: '18%',
-    top: '22%',
-    width: '64%',
-    height: '48%',
-    borderRadius: 40,
-    borderWidth: 4,
-    borderColor: '#b8b8b8',
-  },
-  innerLoopSmall: {
-    position: 'absolute',
-    left: '32%',
-    top: '34%',
-    width: '36%',
-    height: '30%',
-    borderRadius: 24,
-    borderWidth: 4,
-    borderColor: '#b8b8b8',
-  },
-  tightTape: {
-    position: 'absolute',
-    left: 8,
-    right: 8,
-    top: 72,
+    left: 10,
+    right: 10,
     height: 8,
     borderRadius: 8,
-    backgroundColor: '#b8b8b8',
-  },
-  tightTapeGhost: {
-    position: 'absolute',
-    left: 8,
-    right: 8,
-    top: 72,
-    height: 8,
-    borderRadius: 8,
-    backgroundColor: '#b8b8b8',
+    backgroundColor: '#c7c7c7',
   },
   labelStrip: {
     backgroundColor: '#e7e5e4',
