@@ -77,6 +77,21 @@ async function saveUnlockedMinigame(minigameKey: string) {
   }
 }
 
+function pushMinigameRoute(minigameKey: string, clueId?: string | null) {
+  if (minigameKey === 'vhs') {
+    router.push('/minigames/vhs');
+    return;
+  }
+
+  router.push({
+    pathname: '/minigames/[key]',
+    params: {
+      key: minigameKey,
+      clueId: clueId ?? undefined,
+    },
+  });
+}
+
 export async function handleScanQrToken(
   token: string,
   { setMessage, setTeamFromServer, unlockClue, unlockMinigame }: ScanQrHandlers
@@ -141,13 +156,7 @@ export async function handleScanQrToken(
     unlockMinigame(result.minigameKey);
 
     setTimeout(() => {
-      router.push({
-        pathname: '/minigames/[key]',
-        params: {
-          key: result.minigameKey,
-          clueId: result.clueId ?? undefined,
-        },
-      });
+      pushMinigameRoute(result.minigameKey, result.clueId);
     }, 500);
 
     return;

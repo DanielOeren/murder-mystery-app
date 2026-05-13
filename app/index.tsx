@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useGame } from '../src/context/GameContext';
 
 const RADIO_MINIGAME_KEY = 'radio';
+const VHS_MINIGAME_KEY = 'vhs';
 
 export default function HomeScreen() {
   const {
@@ -19,6 +20,7 @@ export default function HomeScreen() {
   } = useGame();
 
   const radioUnlocked = isMinigameUnlocked(RADIO_MINIGAME_KEY);
+  const vhsUnlocked = isMinigameUnlocked(VHS_MINIGAME_KEY);
   const visibleClues = clues.filter((clue) => clue.clueKey !== 'radio-message');
 
   return (
@@ -53,63 +55,83 @@ export default function HomeScreen() {
       <Text style={styles.sectionTitle}>Clue Board</Text>
 
       {visibleClues.length === 0 ? (
-        <Text style={styles.emptyText}>Loading clues...</Text>
-      ) : (
-        <View style={styles.grid}>
-          {visibleClues.map((clue) => {
-            const unlocked = isClueUnlocked(clue.id);
-            const content = getClueContent(clue.id);
+        <Text style={styles.emptyText}>No regular clues have been created yet.</Text>
+      ) : null}
 
-            if (!unlocked) {
-              return (
-                <View key={clue.id} style={styles.lockedBox}>
-                  <Text style={styles.lockedText}>{clue.boxLabel}</Text>
-                  <Text style={styles.lockedSubtext}>LOCKED</Text>
-                </View>
-              );
-            }
+      <View style={styles.grid}>
+        {visibleClues.map((clue) => {
+          const unlocked = isClueUnlocked(clue.id);
+          const content = getClueContent(clue.id);
 
+          if (!unlocked) {
             return (
-              <Pressable
-                key={clue.id}
-                style={styles.unlockedBox}
-                onPress={() =>
-                  router.push({
-                    pathname: '/clue/[id]',
-                    params: { id: clue.id },
-                  })
-                }
-              >
-                <Text style={styles.unlockedLabel}>{clue.boxLabel}</Text>
-                <Text style={styles.unlockedTitle}>
-                  {content?.title ?? 'Unlocked clue'}
-                </Text>
-              </Pressable>
+              <View key={clue.id} style={styles.lockedBox}>
+                <Text style={styles.lockedText}>{clue.boxLabel}</Text>
+                <Text style={styles.lockedSubtext}>LOCKED</Text>
+              </View>
             );
-          })}
+          }
 
-          {radioUnlocked ? (
+          return (
             <Pressable
-              style={styles.radioBox}
+              key={clue.id}
+              style={styles.unlockedBox}
               onPress={() =>
                 router.push({
-                  pathname: '/minigames/[key]',
-                  params: { key: RADIO_MINIGAME_KEY },
+                  pathname: '/clue/[id]',
+                  params: { id: clue.id },
                 })
               }
             >
-              <Text style={styles.unlockedLabel}>Clue 6</Text>
-              <Text style={styles.unlockedTitle}>Hidden radio message</Text>
-              <Text style={styles.radioText}>Open the old radio receiver.</Text>
+              <Text style={styles.unlockedLabel}>{clue.boxLabel}</Text>
+              <Text style={styles.unlockedTitle}>
+                {content?.title ?? 'Unlocked clue'}
+              </Text>
             </Pressable>
-          ) : (
-            <View style={styles.lockedBox}>
-              <Text style={styles.lockedText}>Clue 6</Text>
-              <Text style={styles.lockedSubtext}>LOCKED</Text>
-            </View>
-          )}
-        </View>
-      )}
+          );
+        })}
+      </View>
+
+      <Text style={styles.sectionTitle}>Minigames</Text>
+
+      <View style={styles.grid}>
+        {radioUnlocked ? (
+          <Pressable
+            style={styles.radioBox}
+            onPress={() =>
+              router.push({
+                pathname: '/minigames/[key]',
+                params: { key: RADIO_MINIGAME_KEY },
+              })
+            }
+          >
+            <Text style={styles.unlockedLabel}>Radio</Text>
+            <Text style={styles.unlockedTitle}>Hidden radio message</Text>
+            <Text style={styles.radioText}>Open the old radio receiver.</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.lockedBox}>
+            <Text style={styles.lockedText}>Radio</Text>
+            <Text style={styles.lockedSubtext}>LOCKED</Text>
+          </View>
+        )}
+
+        {vhsUnlocked ? (
+          <Pressable
+            style={styles.vhsBox}
+            onPress={() => router.push('/minigames/vhs')}
+          >
+            <Text style={styles.unlockedLabel}>VHS</Text>
+            <Text style={styles.unlockedTitle}>Damaged cassette</Text>
+            <Text style={styles.radioText}>Untangle the tape and play the phone call.</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.lockedBox}>
+            <Text style={styles.lockedText}>VHS</Text>
+            <Text style={styles.lockedSubtext}>LOCKED</Text>
+          </View>
+        )}
+      </View>
 
       <Pressable style={styles.resetButton} onPress={refreshFromSupabase}>
         <Text style={styles.resetButtonText}>Refresh from Supabase</Text>
@@ -163,6 +185,7 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 16,
     color: '#666666',
+    lineHeight: 22,
   },
   grid: {
     flexDirection: 'row',
@@ -202,6 +225,14 @@ const styles = StyleSheet.create({
     minHeight: 120,
     borderRadius: 16,
     backgroundColor: '#d8c4a5',
+    padding: 16,
+    justifyContent: 'center',
+  },
+  vhsBox: {
+    width: '47%',
+    minHeight: 120,
+    borderRadius: 16,
+    backgroundColor: '#c8c8c8',
     padding: 16,
     justifyContent: 'center',
   },
