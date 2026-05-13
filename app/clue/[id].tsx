@@ -1,10 +1,10 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useGame } from '../../src/context/GameContext';
 import { supabase } from '../../src/lib/supabase';
 
-type PdfUrlResponse =
+type SignedUrlResponse =
   | {
       signedUrl: string;
     }
@@ -16,13 +16,25 @@ export default function ClueDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { clues, isClueUnlocked, getClueContent } = useGame();
   const [pdfStatus, setPdfStatus] = useState('');
+  const [gifStatus, setGifStatus] = useState('');
+  const [gifUrl, setGifUrl] = useState<string | null>(null);
 
   const clue = clues.find((item) => item.id === id);
+  const content = clue ? getClueContent(clue.id) : undefined;
+
+  useEffect(() => {
+    setGifUrl(null);
+    setGifStatus('');
+
+    if (!clue || !content?.gifPath || !isClueUnlocked(clue.id)) return;
+
+    void loadGif(clue.id);
+  }, [clue?.id, content?.gifPath]);
 
   async function openPdf(clueId: string) {
     setPdfStatus('Opening PDF...');
 
-    const { data, error } = await supabase.functions.invoke<PdfUrlResponse>(
+    const { data, error } = await supabase.functions.invoke<SignedUrlResponse>(
       'get-clue-pdf-url',
       {
         body: { clueId },
@@ -49,6 +61,36 @@ export default function ClueDetailScreen() {
     setPdfStatus('PDF opened.');
   }
 
+  async function loadGif(clueId: string) {
+    setGifStatus('Loading GIF...');
+
+    const { data, error } = await supabase.functions.invoke<SignedUrlResponse>(
+      'get-clue-gif-url',
+      {
+        body: { clueId },
+      }
+    );
+
+    if (error) {
+      console.error(error);
+      setGifStatus('Could not contact the GIF server.');
+      return;
+    }
+
+    if (!data) {
+      setGifStatus('No response from the GIF server.');
+      return;
+    }
+
+    if ('error' in data) {
+      setGifStatus(data.error);
+      return;
+    }
+
+    setGifUrl(data.signedUrl);
+    setGifStatus('');
+  }
+
   if (!clue) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
@@ -67,8 +109,6 @@ export default function ClueDetailScreen() {
     );
   }
 
-  const content = getClueContent(clue.id);
-
   if (!content) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
@@ -86,6 +126,19 @@ export default function ClueDetailScreen() {
       <Text style={styles.label}>Unlocked clue</Text>
       <Text style={styles.title}>{content.title}</Text>
       {content.summary ? <Text style={styles.text}>{content.summary}</Text> : null}
+
+      {content.gifPath ? (
+        <View style={styles.gifCard}>
+          {gifUrl ? (
+            <Image source={{ uri: gifUrl }} style={styles.gifImage} resizeMode="contain" />
+          ) : (
+            <Text style={styles.statusText}>{gifStatus || 'GIF not loaded.'}</Text>
+          )}
+          <Pressable style={styles.secondaryButton} onPress={() => void loadGif(clue.id)}>
+            <Text style={styles.secondaryButtonText}>Reload GIF</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {content.pdfPath ? (
         <>
@@ -117,6 +170,18 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 28,
   },
+  gifCard: {
+    backgroundColor: '#111111',
+    borderRadius: 16,
+    padding: 12,
+    gap: 12,
+  },
+  gifImage: {
+    width: '100%',
+    height: 360,
+    borderRadius: 12,
+    backgroundColor: '#000000',
+  },
   button: {
     padding: 16,
     borderRadius: 16,
@@ -126,6 +191,17 @@ const styles = StyleSheet.create({
   buttonText: {
     color: 'white',
     fontSize: 16,
+    fontWeight: '800',
+  },
+  secondaryButton: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#e5e5e5',
+    alignItems: 'center',
+  },
+  secondaryButtonText: {
+    color: '#111111',
+    fontSize: 15,
     fontWeight: '800',
   },
   statusText: {
