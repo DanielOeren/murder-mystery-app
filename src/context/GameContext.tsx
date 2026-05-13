@@ -25,6 +25,7 @@ export type ClueContent = {
   clueId: string;
   title: string;
   summary: string;
+  pdfPath: string | null;
 };
 
 type SavedGameState = {
@@ -154,7 +155,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   async function loadUnlockedClueContents() {
     const { data, error } = await supabase
       .from('clue_contents')
-      .select('clue_id, title, summary');
+      .select('clue_id, title, summary, pdf_path');
 
     if (error) {
       throw error;
@@ -165,6 +166,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         clueId: row.clue_id,
         title: row.title,
         summary: row.summary,
+        pdfPath: row.pdf_path ?? null,
       }))
     );
   }
