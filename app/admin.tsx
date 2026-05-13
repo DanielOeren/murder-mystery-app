@@ -13,7 +13,8 @@ type ContentRow = { title: string; summary: string; pdf_path: string | null; gif
 type ClueRow = { id: string; game_id: string; clue_key: string; box_label: string; sort_order: number; clue_contents?: ContentRow[] | ContentRow | null; qr_tokens?: TokenRow[] | null };
 type TeamRow = { id: string; game_id: string; name: string; join_code: string; qr_tokens?: TokenRow[] | null };
 type AdminResult = { clues: ClueRow[]; teams: TeamRow[] };
-type AdminResponse = { ok: true; result: AdminResult | { id: string } } | { error: string };
+type ResetResult = { teamMembersCleared?: number; clueUnlocksCleared?: number; minigamesCleared?: number };
+type AdminResponse = { ok: true; result: AdminResult | { id: string } | ResetResult } | { error: string };
 
 type ClueForm = { id: string; gameId: string; title: string; summary: string; boxLabel: string; clueKey: string; sortOrder: string; qrToken: string; active: boolean };
 type TeamForm = { id: string; gameId: string; name: string; joinCode: string; qrToken: string; active: boolean };
@@ -100,6 +101,25 @@ export default function AdminScreen() {
     setStatus('Admin data loaded.');
   }
 
+  async function resetAllTeamProgress() {
+    const confirmed = Platform.OS === 'web'
+      ? window.confirm('Clear ALL team members, unlocked clues, and unlocked minigames? This keeps teams, clues, QR codes and media files, but all players must rejoin teams and unlock clues again.')
+      : true;
+
+    if (!confirmed) return;
+
+    const result = await adminCall('reset_all_team_progress');
+    if (!result) return;
+
+    if ('teamMembersCleared' in result || 'clueUnlocksCleared' in result || 'minigamesCleared' in result) {
+      setStatus(
+        `Cleared progress. Team members: ${result.teamMembersCleared ?? 0}, clue unlocks: ${result.clueUnlocksCleared ?? 0}, minigames: ${result.minigamesCleared ?? 0}.`
+      );
+    }
+
+    await loadData();
+  }
+
   function editClue(clue: ClueRow) {
     const content = contentOf(clue);
     const token = directToken(clue);
@@ -110,7 +130,7 @@ export default function AdminScreen() {
     setGifBase64('');
     setPngName('');
     setPngBase64('');
-    setStatus(`Editing ${clue.box_label}.`);
+    setStatus(`Editing ${clue.boxLabel}.`);
   }
 
   function editTeam(team: TeamRow) {
@@ -237,6 +257,14 @@ export default function AdminScreen() {
         <Text style={styles.status}>{status}</Text>
       </View>
 
+      <View style={styles.dangerCard}>
+        <Text style={styles.sectionTitle}>Reset game progress</Text>
+        <Text style={styles.text}>Clears all team members, clue unlocks, and minigame unlocks. Teams, clues, QR codes, PDFs, PNGs and GIFs are kept.</Text>
+        <Pressable style={styles.dangerButtonLarge} onPress={() => void resetAllTeamProgress()} disabled={loading}>
+          <Text style={styles.dangerButtonText}>Clear all team progress</Text>
+        </Pressable>
+      </View>
+
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Minigames</Text>
         {KNOWN_MINIGAMES.map((game) => (
@@ -308,6 +336,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 34, fontWeight: '900', color: '#171717' },
   text: { fontSize: 16, lineHeight: 23, color: '#3f3f46' },
   card: { backgroundColor: 'white', borderRadius: 16, padding: 16, gap: 12 },
+  dangerCard: { backgroundColor: '#fff1f1', borderRadius: 16, padding: 16, gap: 12, borderWidth: 1, borderColor: '#7f1d1d' },
   sectionTitle: { fontSize: 22, fontWeight: '900', color: '#171717' },
   label: { color: '#52525b', fontSize: 14, fontWeight: '800' },
   input: { borderWidth: 1, borderColor: '#d4d4d8', borderRadius: 8, padding: 12, fontSize: 16, backgroundColor: 'white' },
@@ -316,6 +345,7 @@ const styles = StyleSheet.create({
   secondaryButton: { padding: 12, borderRadius: 10, backgroundColor: '#e5e5e5', alignItems: 'center' },
   secondaryButtonText: { color: '#111111', fontWeight: '800', fontSize: 15 },
   dangerButton: { padding: 12, borderRadius: 10, backgroundColor: '#3f1515', alignItems: 'center' },
+  dangerButtonLarge: { padding: 14, borderRadius: 10, backgroundColor: '#7f1d1d', alignItems: 'center' },
   dangerButtonText: { color: 'white', fontWeight: '800', fontSize: 15 },
   toggleButton: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#ede9dd', alignItems: 'center' },
   toggleButtonText: { color: '#111111', fontWeight: '800' },
