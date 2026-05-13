@@ -9,7 +9,7 @@ const KNOWN_MINIGAMES = [
 ];
 
 type TokenRow = { token: string; active: boolean; kind: string };
-type ContentRow = { title: string; summary: string; pdf_path: string | null };
+type ContentRow = { title: string; summary: string; pdf_path: string | null; gif_path: string | null };
 type ClueRow = { id: string; game_id: string; clue_key: string; box_label: string; sort_order: number; clue_contents?: ContentRow[] | ContentRow | null; qr_tokens?: TokenRow[] | null };
 type TeamRow = { id: string; game_id: string; name: string; join_code: string; qr_tokens?: TokenRow[] | null };
 type AdminResult = { clues: ClueRow[]; teams: TeamRow[] };
@@ -59,6 +59,8 @@ export default function AdminScreen() {
   const [teamForm, setTeamForm] = useState<TeamForm>(emptyTeam());
   const [pdfName, setPdfName] = useState('');
   const [pdfBase64, setPdfBase64] = useState('');
+  const [gifName, setGifName] = useState('');
+  const [gifBase64, setGifBase64] = useState('');
 
   const normalClues = useMemo(() => clues.filter((c) => c.clue_key !== 'radio-message').sort((a, b) => a.sort_order - b.sort_order), [clues]);
 
@@ -73,7 +75,7 @@ export default function AdminScreen() {
     setLoading(false);
     if (error) {
       console.error(error);
-      setStatus('Admin request failed. Press Load admin data and try again. Check for duplicate QR tokens or missing fields.');
+      setStatus('Admin request failed. Press Load admin data and try again. Check for duplicate QR tokens, missing fields, or whether admin-manage has been redeployed.');
       return null;
     }
     if (!data) {
@@ -102,6 +104,8 @@ export default function AdminScreen() {
     setClueForm({ id: clue.id, gameId: clue.game_id, title: content?.title ?? '', summary: content?.summary ?? '', boxLabel: clue.box_label, clueKey: clue.clue_key, sortOrder: String(clue.sort_order), qrToken: token?.token ?? '', active: token?.active ?? true });
     setPdfName('');
     setPdfBase64('');
+    setGifName('');
+    setGifBase64('');
     setStatus(`Editing ${clue.box_label}.`);
   }
 
@@ -112,12 +116,28 @@ export default function AdminScreen() {
   }
 
   async function saveClue() {
-    const payload = { id: clueForm.id || undefined, gameId: clueForm.gameId || DEFAULT_GAME_ID, title: clueForm.title, summary: clueForm.summary, boxLabel: clueForm.boxLabel || clueForm.title, clueKey: clueForm.clueKey || slugify(clueForm.title), sortOrder: Number(clueForm.sortOrder) || 1, qrToken: clueForm.qrToken, active: clueForm.active, pdfName: pdfName || undefined, pdfBase64: pdfBase64 || undefined };
+    const payload = {
+      id: clueForm.id || undefined,
+      gameId: clueForm.gameId || DEFAULT_GAME_ID,
+      title: clueForm.title,
+      summary: clueForm.summary,
+      boxLabel: clueForm.boxLabel || clueForm.title,
+      clueKey: clueForm.clueKey || slugify(clueForm.title),
+      sortOrder: Number(clueForm.sortOrder) || 1,
+      qrToken: clueForm.qrToken,
+      active: clueForm.active,
+      pdfName: pdfName || undefined,
+      pdfBase64: pdfBase64 || undefined,
+      gifName: gifName || undefined,
+      gifBase64: gifBase64 || undefined,
+    };
     const result = await adminCall(clueForm.id ? 'update_clue' : 'create_clue', payload);
     if (!result) return;
     setClueForm(emptyClue());
     setPdfName('');
     setPdfBase64('');
+    setGifName('');
+    setGifBase64('');
     await loadData();
   }
 
@@ -159,14 +179,30 @@ export default function AdminScreen() {
     setStatus(`Selected PDF: ${file.name}`);
   }
 
+  async function onGifChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.type !== 'image/gif') {
+      setStatus('Choose a GIF file.');
+      return;
+    }
+    setGifName(file.name);
+    setGifBase64(await fileToBase64(file));
+    setStatus(`Selected GIF: ${file.name}`);
+  }
+
   const pdfInput = Platform.OS === 'web'
     ? React.createElement('input', { type: 'file', accept: 'application/pdf', onChange: onPdfChange, style: { borderWidth: 1, borderColor: '#d4d4d8', borderStyle: 'solid', borderRadius: 8, padding: 12, backgroundColor: 'white' } })
+    : null;
+
+  const gifInput = Platform.OS === 'web'
+    ? React.createElement('input', { type: 'file', accept: 'image/gif', onChange: onGifChange, style: { borderWidth: 1, borderColor: '#d4d4d8', borderStyle: 'solid', borderRadius: 8, padding: 12, backgroundColor: 'white' } })
     : null;
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Admin</Text>
-      <Text style={styles.text}>Manage regular clues, teams and minigame QR codes.</Text>
+      <Text style={styles.text}>Manage regular clues, GIF/PDF media, teams and minigame QR codes.</Text>
 
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Admin access</Text>
@@ -196,13 +232,16 @@ export default function AdminScreen() {
         <TextInput style={styles.input} placeholder="Box label, e.g. Clue 8" value={clueForm.boxLabel} onChangeText={(boxLabel) => setClueForm((c) => ({ ...c, boxLabel }))} />
         <TextInput style={styles.input} placeholder="Clue key, e.g. medical-report" value={clueForm.clueKey} onChangeText={(clueKey) => setClueForm((c) => ({ ...c, clueKey }))} autoCapitalize="none" />
         <TextInput style={styles.input} placeholder="Sort order" value={clueForm.sortOrder} onChangeText={(sortOrder) => setClueForm((c) => ({ ...c, sortOrder }))} keyboardType="number-pad" />
-        <TextInput style={styles.input} placeholder="QR code text, e.g. MM-CLUE-MEDICAL" value={clueForm.qrToken} onChangeText={(qrToken) => setClueForm((c) => ({ ...c, qrToken }))} autoCapitalize="characters" />
+        <TextInput style={styles.input} placeholder="QR code text, e.g. MM-CLUE-GIF" value={clueForm.qrToken} onChangeText={(qrToken) => setClueForm((c) => ({ ...c, qrToken }))} autoCapitalize="characters" />
         <Pressable style={styles.toggleButton} onPress={() => setClueForm((c) => ({ ...c, active: !c.active }))}><Text style={styles.toggleButtonText}>QR: {clueForm.active ? 'Active' : 'Inactive'}</Text></Pressable>
         <Text style={styles.label}>PDF upload</Text>
         {pdfInput}
-        {pdfName ? <Text style={styles.smallText}>Selected: {pdfName}</Text> : null}
+        {pdfName ? <Text style={styles.smallText}>Selected PDF: {pdfName}</Text> : null}
+        <Text style={styles.label}>GIF upload</Text>
+        {gifInput}
+        {gifName ? <Text style={styles.smallText}>Selected GIF: {gifName}</Text> : null}
         <Pressable style={styles.primaryButton} onPress={() => void saveClue()} disabled={loading}><Text style={styles.primaryButtonText}>{clueForm.id ? 'Update clue' : 'Create clue'}</Text></Pressable>
-        <Pressable style={styles.secondaryButton} onPress={() => { setClueForm(emptyClue()); setPdfName(''); setPdfBase64(''); }}><Text style={styles.secondaryButtonText}>Clear clue form</Text></Pressable>
+        <Pressable style={styles.secondaryButton} onPress={() => { setClueForm(emptyClue()); setPdfName(''); setPdfBase64(''); setGifName(''); setGifBase64(''); }}><Text style={styles.secondaryButtonText}>Clear clue form</Text></Pressable>
       </View>
 
       <View style={styles.card}>
@@ -221,7 +260,7 @@ export default function AdminScreen() {
         {normalClues.map((clue) => {
           const c = contentOf(clue);
           const token = directToken(clue);
-          return <View key={clue.id} style={styles.listItem}><Text style={styles.itemTitle}>{clue.box_label}: {c?.title ?? clue.clue_key}</Text><Text style={styles.smallText}>QR: {token?.token ?? 'No QR token'}</Text><Text style={styles.smallText}>PDF: {c?.pdf_path ? 'Attached' : 'No PDF'}</Text><View style={styles.actionRow}><Pressable style={styles.secondaryButton} onPress={() => editClue(clue)}><Text style={styles.secondaryButtonText}>Edit</Text></Pressable><Pressable style={styles.dangerButton} onPress={() => void removeClue(clue.id, c?.title ?? clue.box_label)}><Text style={styles.dangerButtonText}>Delete</Text></Pressable></View></View>;
+          return <View key={clue.id} style={styles.listItem}><Text style={styles.itemTitle}>{clue.box_label}: {c?.title ?? clue.clue_key}</Text><Text style={styles.smallText}>QR: {token?.token ?? 'No QR token'}</Text><Text style={styles.smallText}>PDF: {c?.pdf_path ? 'Attached' : 'No PDF'}</Text><Text style={styles.smallText}>GIF: {c?.gif_path ? 'Attached' : 'No GIF'}</Text><View style={styles.actionRow}><Pressable style={styles.secondaryButton} onPress={() => editClue(clue)}><Text style={styles.secondaryButtonText}>Edit</Text></Pressable><Pressable style={styles.dangerButton} onPress={() => void removeClue(clue.id, c?.title ?? clue.box_label)}><Text style={styles.dangerButtonText}>Delete</Text></Pressable></View></View>;
         })}
       </View>
 
