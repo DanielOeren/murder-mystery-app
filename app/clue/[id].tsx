@@ -39,7 +39,7 @@ export default function ClueDetailScreen() {
 
     if (!clue || !content?.pngPath || !isClueUnlocked(clue.id)) return;
 
-    void loadPng(clue.id);
+    void loadPng(content.pngPath);
   }, [clue?.id, content?.pngPath]);
 
   async function openPdf(clueId: string) {
@@ -102,29 +102,16 @@ export default function ClueDetailScreen() {
     setGifStatus('');
   }
 
-  async function loadPng(clueId: string) {
+  async function loadPng(pngPath: string) {
     setPngStatus('Loading PNG...');
 
-    const { data, error } = await supabase.functions.invoke<SignedUrlResponse>(
-      'get-clue-png-url',
-      {
-        body: { clueId },
-      }
-    );
+    const { data, error } = await supabase.storage
+      .from('clue-pngs')
+      .createSignedUrl(pngPath, 60 * 10);
 
     if (error) {
       console.error(error);
-      setPngStatus('Could not contact the PNG server.');
-      return;
-    }
-
-    if (!data) {
-      setPngStatus('No response from the PNG server.');
-      return;
-    }
-
-    if ('error' in data) {
-      setPngStatus(data.error);
+      setPngStatus(error.message);
       return;
     }
 
@@ -175,7 +162,7 @@ export default function ClueDetailScreen() {
           ) : (
             <Text style={styles.statusText}>{pngStatus || 'PNG not loaded.'}</Text>
           )}
-          <Pressable style={styles.secondaryButton} onPress={() => void loadPng(clue.id)}>
+          <Pressable style={styles.secondaryButton} onPress={() => void loadPng(content.pngPath!)}>
             <Text style={styles.secondaryButtonText}>Reload PNG</Text>
           </Pressable>
         </View>
