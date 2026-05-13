@@ -28,6 +28,7 @@ export type ClueContent = {
   pdfPath: string | null;
   gifPath: string | null;
   pngPath: string | null;
+  pngPaths: string[];
 };
 
 type SavedGameState = {
@@ -155,23 +156,46 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function loadUnlockedClueContents() {
-    const { data, error } = await supabase
+    const { data: contentRows, error: contentError } = await supabase
       .from('clue_contents')
       .select('clue_id, title, summary, pdf_path, gif_path, png_path');
 
-    if (error) {
-      throw error;
+    if (contentError) {
+      throw contentError;
     }
 
+    const { data: pngRows, error: pngError } = await supabase
+      .from('clue_pngs')
+      .select('clue_id, png_path, sort_order')
+      .order('sort_order', { ascending: true });
+
+    if (pngError) {
+      throw pngError;
+    }
+
+    const pngPathsByClueId = new Map<string, string[]>();
+
+    (pngRows ?? []).forEach((row) => {
+      const current = pngPathsByClueId.get(row.clue_id) ?? [];
+      current.push(row.png_path);
+      pngPathsByClueId.set(row.clue_id, current);
+    });
+
     setClueContents(
-      data.map((row) => ({
-        clueId: row.clue_id,
-        title: row.title,
-        summary: row.summary,
-        pdfPath: row.pdf_path ?? null,
-        gifPath: row.gif_path ?? null,
-        pngPath: row.png_path ?? null,
-      }))
+      contentRows.map((row) => {
+        const galleryPaths = pngPathsByClueId.get(row.clue_id) ?? [];
+        const fallbackPaths = row.png_path ? [row.png_path] : [];
+
+        return {
+          clueId: row.clue_id,
+          title: row.title,
+          summary: row.summary,
+          pdfPath: row.pdf_path ?? null,
+          gifPath: row.gif_path ?? null,
+          pngPath: row.png_path ?? null,
+          pngPaths: galleryPaths.length > 0 ? galleryPaths : fallbackPaths,
+        };
+      })
     );
   }
 
