@@ -139,18 +139,29 @@ Deno.serve(async (req) => {
         );
       }
 
+      // One device/user should belong to one active team at a time.
+      // This prevents stale memberships from making the app refresh back
+      // to a previously joined group after scanning a new team QR code.
+      const { error: clearMembershipError } = await supabaseAdmin
+        .from('team_members')
+        .delete()
+        .eq('user_id', user.id);
+
+      if (clearMembershipError) {
+        return jsonResponse(
+          {
+            error: clearMembershipError.message,
+          },
+          500
+        );
+      }
+
       const { error: joinError } = await supabaseAdmin
         .from('team_members')
-        .upsert(
-          {
-            team_id: qrToken.team_id,
-            user_id: user.id,
-          },
-          {
-            onConflict: 'team_id,user_id',
-            ignoreDuplicates: true,
-          }
-        );
+        .insert({
+          team_id: qrToken.team_id,
+          user_id: user.id,
+        });
 
       if (joinError) {
         return jsonResponse(
