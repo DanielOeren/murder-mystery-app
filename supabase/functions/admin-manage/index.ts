@@ -9,6 +9,7 @@ const corsHeaders = {
 const PDF_BUCKET = 'clue-pdfs';
 const PNG_BUCKET = 'clue-pngs';
 const DEFAULT_GAME_ID = '00000000-0000-0000-0000-000000000001';
+const EMPTY_UUID = '00000000-0000-0000-0000-000000000000';
 
 type Body = {
   adminPassword?: string;
@@ -206,6 +207,32 @@ async function deleteTeam(client: ReturnType<typeof createClient>, payload: Reco
   return { id };
 }
 
+async function resetAllTeamProgress(client: ReturnType<typeof createClient>) {
+  const { count: clueUnlocksCleared, error: cluesError } = await client
+    .from('team_clues')
+    .delete({ count: 'exact' })
+    .neq('team_id', EMPTY_UUID);
+  if (cluesError) throw cluesError;
+
+  const { count: minigamesCleared, error: minigamesError } = await client
+    .from('team_minigames')
+    .delete({ count: 'exact' })
+    .neq('team_id', EMPTY_UUID);
+  if (minigamesError) throw minigamesError;
+
+  const { count: teamMembersCleared, error: membersError } = await client
+    .from('team_members')
+    .delete({ count: 'exact' })
+    .neq('team_id', EMPTY_UUID);
+  if (membersError) throw membersError;
+
+  return {
+    teamMembersCleared: teamMembersCleared ?? 0,
+    clueUnlocksCleared: clueUnlocksCleared ?? 0,
+    minigamesCleared: minigamesCleared ?? 0,
+  };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return reply({ error: 'Method not allowed.' }, 405);
@@ -222,6 +249,7 @@ Deno.serve(async (req) => {
     else if (body.action === 'create_team') result = await createTeam(client, payload);
     else if (body.action === 'update_team') result = await updateTeam(client, payload);
     else if (body.action === 'delete_team') result = await deleteTeam(client, payload);
+    else if (body.action === 'reset_all_team_progress') result = await resetAllTeamProgress(client);
     else return reply({ error: 'Unsupported admin action.' }, 400);
     return reply({ ok: true, result });
   } catch (error) {
