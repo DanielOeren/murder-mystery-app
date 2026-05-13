@@ -16,7 +16,8 @@ import { useGame } from '../../src/context/GameContext';
 const VHS_MINIGAME_KEY = 'vhs';
 const VHS_STATE_PREFIX = 'vhsMinigameState';
 const VHS_AUDIO_PATH = '/audio/vhs-phone-call.mp3';
-const WHEEL_SIZE = 126;
+
+const WHEEL_SIZE = 96;
 const WHEEL_CENTER = WHEEL_SIZE / 2;
 const WHEEL_MOVE_THRESHOLD_RADIANS = 0.12;
 const WIRE_TIGHTEN_STEP = 1.45;
@@ -137,7 +138,7 @@ export default function VhsMinigame() {
   const [rightWheel, setRightWheel] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [wheelIsActive, setWheelIsActive] = useState(false);
-  const [status, setStatus] = useState('Two loose tape runs are hanging out of the cassette.');
+  const [status, setStatus] = useState('Cassette needs repair.');
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -224,7 +225,7 @@ export default function VhsMinigame() {
     audio.onended = () => {
       setPhase('ended');
       setTapePosition(100);
-      setStatus('The tape has reached the end.');
+      setStatus('Playback ended.');
     };
 
     return () => {
@@ -235,15 +236,10 @@ export default function VhsMinigame() {
   }, []);
 
   useEffect(() => {
-    if (phase === 'tangled') {
-      setStatus('Cassette needs repair.');
-    } else if (phase === 'ready') {
-      setStatus('Cassette is ready.');
-    } else if (phase === 'playing') {
-      setStatus('Playing phone call.');
-    } else if (phase === 'ended') {
-      setStatus('Playback ended.');
-    }
+    if (phase === 'tangled') setStatus('Cassette needs repair.');
+    else if (phase === 'ready') setStatus('Cassette is ready.');
+    else if (phase === 'playing') setStatus('Playing phone call.');
+    else if (phase === 'ended') setStatus('Playback ended.');
   }, [phase]);
 
   function turnLeftForward() {
@@ -254,9 +250,7 @@ export default function VhsMinigame() {
       return;
     }
 
-    if (phase === 'ended') {
-      rewindTape();
-    }
+    if (phase === 'ended') rewindTape();
   }
 
   function turnLeftBackward() {
@@ -267,9 +261,7 @@ export default function VhsMinigame() {
       return;
     }
 
-    if (phase === 'ended') {
-      rewindTape();
-    }
+    if (phase === 'ended') rewindTape();
   }
 
   function turnRightForward() {
@@ -280,9 +272,7 @@ export default function VhsMinigame() {
       return;
     }
 
-    if (phase === 'ended') {
-      rewindTape();
-    }
+    if (phase === 'ended') rewindTape();
   }
 
   function turnRightBackward() {
@@ -293,17 +283,13 @@ export default function VhsMinigame() {
       return;
     }
 
-    if (phase === 'ended') {
-      rewindTape();
-    }
+    if (phase === 'ended') rewindTape();
   }
 
   function rewindTape() {
     setTapePosition((current) => {
       const next = clamp(current - 5, 0, 100);
-      if (next <= 0) {
-        setPhase('ready');
-      }
+      if (next <= 0) setPhase('ready');
       return next;
     });
   }
@@ -442,39 +428,39 @@ function DualTapeOverlay({
     return React.createElement(
       'svg',
       {
-        viewBox: '0 0 440 270',
+        viewBox: '0 0 440 220',
         preserveAspectRatio: 'none',
         pointerEvents: 'none',
         style: {
           width: '100%',
-          height: '270px',
+          height: '220px',
           overflow: 'visible',
           display: 'block',
         },
       },
       React.createElement(RuggedWire, {
         key: 'upper-wire',
-        baseY: 66,
-        maxSag: 74,
+        baseY: 86,
+        maxSag: 44,
         slack: activeUpperSlack,
-        jitter: [0, -18, 12, -16, 20, -10, 14, 0],
-        xJitter: [0, 10, -8, 7, -10, 6, -5, 0],
+        jitter: [0, -16, 10, -12, 15, -9, 10, 0],
+        xJitter: [0, 8, -7, 6, -8, 5, -5, 0],
       }),
       React.createElement(RuggedWire, {
         key: 'lower-wire',
-        baseY: 194,
-        maxSag: 64,
+        baseY: 132,
+        maxSag: 44,
         slack: activeLowerSlack,
-        jitter: [0, 14, -12, 18, -16, 11, -9, 0],
-        xJitter: [0, -7, 9, -11, 8, -6, 7, 0],
+        jitter: [0, 12, -10, 14, -12, 9, -8, 0],
+        xJitter: [0, -6, 7, -8, 7, -5, 5, 0],
       })
     );
   }
 
   return (
     <View style={styles.fallbackTapeOverlay}>
-      <View style={[styles.fallbackWire, { top: 66 + 58 * activeUpperSlack }]} />
-      <View style={[styles.fallbackWire, { top: 194 + 50 * activeLowerSlack }]} />
+      <View style={[styles.fallbackWire, { top: 86 + 34 * activeUpperSlack }]} />
+      <View style={[styles.fallbackWire, { top: 132 + 34 * activeLowerSlack }]} />
     </View>
   );
 }
@@ -493,8 +479,8 @@ function RuggedWire({
   xJitter: number[];
 }) {
   const d = makeRuggedWirePath({
-    startX: 68,
-    endX: 372,
+    startX: 38,
+    endX: 402,
     baseY,
     sag: maxSag * slack,
     slack,
@@ -667,13 +653,13 @@ const styles = StyleSheet.create({
   },
   wheelDeck: {
     position: 'relative',
-    minHeight: 274,
+    minHeight: 226,
     overflow: 'visible',
     zIndex: 1,
   },
   reelRow: {
     position: 'relative',
-    zIndex: 30,
+    zIndex: 50,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -681,8 +667,8 @@ const styles = StyleSheet.create({
   wheelWrap: {
     alignItems: 'center',
     gap: 8,
-    width: 142,
-    zIndex: 40,
+    width: 108,
+    zIndex: 60,
   },
   wheelLabel: {
     color: '#d6d3d1',
@@ -694,9 +680,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   wheelButton: {
-    width: 48,
-    height: 34,
-    borderRadius: 17,
+    width: 42,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: '#111111',
     borderWidth: 1,
     borderColor: '#737373',
@@ -723,25 +709,25 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
   },
   wheelSpokes: {
-    width: 106,
-    height: 106,
-    borderRadius: 53,
+    width: 78,
+    height: 78,
+    borderRadius: 39,
     alignItems: 'center',
     justifyContent: 'center',
   },
   wheelSpoke: {
     position: 'absolute',
-    width: 14,
-    height: 82,
-    borderRadius: 9,
+    width: 11,
+    height: 60,
+    borderRadius: 8,
     backgroundColor: '#3f3f46',
   },
   tapeWindow: {
     position: 'absolute',
-    left: 116,
-    right: 116,
-    top: 70,
-    height: 126,
+    left: 96,
+    right: 96,
+    top: 64,
+    height: 98,
     borderRadius: 14,
     backgroundColor: '#0f0f0f',
     borderWidth: 3,
@@ -762,8 +748,8 @@ const styles = StyleSheet.create({
     left: -6,
     right: -6,
     top: 0,
-    height: 270,
-    zIndex: 20,
+    height: 220,
+    zIndex: 10,
     overflow: 'visible',
   },
   fallbackTapeOverlay: {
@@ -771,12 +757,12 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     top: 0,
-    height: 270,
+    height: 220,
   },
   fallbackWire: {
     position: 'absolute',
-    left: 18,
-    right: 18,
+    left: 12,
+    right: 12,
     height: 8,
     borderRadius: 8,
     backgroundColor: '#c7c7c7',
