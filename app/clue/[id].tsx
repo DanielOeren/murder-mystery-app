@@ -17,7 +17,9 @@ export default function ClueDetailScreen() {
   const { clues, isClueUnlocked, getClueContent } = useGame();
   const [pdfStatus, setPdfStatus] = useState('');
   const [gifStatus, setGifStatus] = useState('');
+  const [pngStatus, setPngStatus] = useState('');
   const [gifUrl, setGifUrl] = useState<string | null>(null);
+  const [pngUrl, setPngUrl] = useState<string | null>(null);
 
   const clue = clues.find((item) => item.id === id);
   const content = clue ? getClueContent(clue.id) : undefined;
@@ -30,6 +32,15 @@ export default function ClueDetailScreen() {
 
     void loadGif(clue.id);
   }, [clue?.id, content?.gifPath]);
+
+  useEffect(() => {
+    setPngUrl(null);
+    setPngStatus('');
+
+    if (!clue || !content?.pngPath || !isClueUnlocked(clue.id)) return;
+
+    void loadPng(clue.id);
+  }, [clue?.id, content?.pngPath]);
 
   async function openPdf(clueId: string) {
     setPdfStatus('Opening PDF...');
@@ -91,6 +102,36 @@ export default function ClueDetailScreen() {
     setGifStatus('');
   }
 
+  async function loadPng(clueId: string) {
+    setPngStatus('Loading PNG...');
+
+    const { data, error } = await supabase.functions.invoke<SignedUrlResponse>(
+      'get-clue-png-url',
+      {
+        body: { clueId },
+      }
+    );
+
+    if (error) {
+      console.error(error);
+      setPngStatus('Could not contact the PNG server.');
+      return;
+    }
+
+    if (!data) {
+      setPngStatus('No response from the PNG server.');
+      return;
+    }
+
+    if ('error' in data) {
+      setPngStatus(data.error);
+      return;
+    }
+
+    setPngUrl(data.signedUrl);
+    setPngStatus('');
+  }
+
   if (!clue) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
@@ -127,10 +168,23 @@ export default function ClueDetailScreen() {
       <Text style={styles.title}>{content.title}</Text>
       {content.summary ? <Text style={styles.text}>{content.summary}</Text> : null}
 
+      {content.pngPath ? (
+        <View style={styles.mediaCard}>
+          {pngUrl ? (
+            <Image source={{ uri: pngUrl }} style={styles.mediaImage} resizeMode="contain" />
+          ) : (
+            <Text style={styles.statusText}>{pngStatus || 'PNG not loaded.'}</Text>
+          )}
+          <Pressable style={styles.secondaryButton} onPress={() => void loadPng(clue.id)}>
+            <Text style={styles.secondaryButtonText}>Reload PNG</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {content.gifPath ? (
-        <View style={styles.gifCard}>
+        <View style={styles.mediaCard}>
           {gifUrl ? (
-            <Image source={{ uri: gifUrl }} style={styles.gifImage} resizeMode="contain" />
+            <Image source={{ uri: gifUrl }} style={styles.mediaImage} resizeMode="contain" />
           ) : (
             <Text style={styles.statusText}>{gifStatus || 'GIF not loaded.'}</Text>
           )}
@@ -170,13 +224,13 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 28,
   },
-  gifCard: {
+  mediaCard: {
     backgroundColor: '#111111',
     borderRadius: 16,
     padding: 12,
     gap: 12,
   },
-  gifImage: {
+  mediaImage: {
     width: '100%',
     height: 360,
     borderRadius: 12,
